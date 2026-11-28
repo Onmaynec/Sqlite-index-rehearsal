@@ -12,6 +12,8 @@ from .compare import compare_reports, exit_code, load_report
 from .compare_render import compare_html, compare_text
 from .engine import rehearse
 from .render import render_html, text
+from .suggest import suggest, suggestion_config
+from .suggest_render import suggest_html, suggest_text
 
 
 def compare_main(argv):
@@ -82,13 +84,55 @@ def audit_main(argv):
         return 2
 
 
+def suggest_main(argv):
+    parser = argparse.ArgumentParser(prog="indexrehearsal suggest",
+                                     description="Подобрать варианты индексов по планам запросов SQLite.")
+    parser.add_argument("database", type=Path)
+    parser.add_argument("workload", type=Path)
+    parser.add_argument("--limit", type=int, default=8, help="число предложений (1–16)")
+    parser.add_argument("--probe-limit", type=int, default=32, help="число пробных индексов (1–64)")
+    parser.add_argument("--max-key-columns", type=int, choices=(1, 2), default=2)
+    parser.add_argument("--rehearsal-config", type=Path, help="экспорт вариантов для репетиции")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--html", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        source = args.database.resolve()
+        reserved = {Path(str(source) + suffix) for suffix in ("", "-wal", "-shm", "-journal")}
+        reserved.add(args.workload.resolve())
+        for path in (args.html, args.rehearsal_config):
+            if path is None:
+                continue
+            if path.resolve() in reserved or path.exists() or path.is_symlink():
+                raise RehearsalError(f"Выберите новый свободный путь для отчёта или конфигурации: {path}")
+            reserved.add(path.resolve())
+        workload = load_config(args.workload, require_candidates=False)
+        report = suggest(args.database, workload, limit=args.limit, probe_limit=args.probe_limit,
+                         max_key_columns=args.max_key_columns)
+        if args.rehearsal_config:
+            config = suggestion_config(report, workload)
+            with args.rehearsal_config.open("x", encoding="utf-8", newline="\n") as stream:
+                json.dump(config, stream, ensure_ascii=True, indent=2, allow_nan=False)
+                stream.write("\n")
+        if args.html:
+            with args.html.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(suggest_html(report))
+        print(json.dumps(report, ensure_ascii=True, indent=2, allow_nan=False) if args.format == "json" else suggest_text(report))
+        return 0
+    except (RehearsalError, OSError, ValueError, sqlite3.Error, sqlite3.Warning, OverflowError) as error:
+        print(f"indexrehearsal: {error}", file=sys.stderr)
+        return 2
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "suggest":
+        return suggest_main(argv[1:])
     if argv and argv[0] == "audit":
         return audit_main(argv[1:])
     if argv and argv[0] == "compare":
         return compare_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help")
+    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)
