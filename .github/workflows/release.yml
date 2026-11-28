@@ -38,6 +38,9 @@ jobs:
           test -f "docs/releases/$tag.md"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              gh release edit "$tag" --notes-file "docs/releases/$tag.md"
+            fi
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

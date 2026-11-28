@@ -1,5 +1,5 @@
-# Security
+# Безопасность
 
-The latest 0.x release receives security fixes. Use GitHub private vulnerability reporting when enabled, or open a minimal issue asking for a private disclosure channel without posting exploit details.
+Исправления уязвимостей выпускаются для последней версии ветки 0.x. Если на GitHub включён приватный канал сообщений об уязвимостях, воспользуйтесь им. В противном случае создайте короткую задачу с просьбой предоставить приватный канал связи, не публикуя детали эксплуатации.
 
-The source database is opened read-only; candidate indexes are built in private temporary copies. Do not run untrusted SQL or open untrusted database files on sensitive hosts. SQLite's parser and temporary storage are not a sandbox. Local copies can contain confidential rows and may remain after a process is killed. Reports expose query plans and identifiers but not returned row values or parameter arrays.
+Исходная база открывается только для чтения; индексы добавляются в изолированных временных копиях. Не запускайте недоверенный SQL и не открывайте неизвестные базы на хостах с конфиденциальными данными. Парсер SQLite и временное хранилище не являются песочницей. Локальные копии могут содержать конфиденциальные строки и остаться на диске при принудительном завершении процесса. Отчёты содержат планы запросов и идентификаторы, но не значения возвращённых строк и не массивы параметров.

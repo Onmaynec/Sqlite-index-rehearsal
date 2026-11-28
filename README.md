@@ -1,49 +1,49 @@
 # Index Rehearsal
 
-[![CI](https://github.com/Onmaynec/sqlite-index-rehearsal/actions/workflows/ci.yml/badge.svg)](https://github.com/Onmaynec/sqlite-index-rehearsal/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/Onmaynec/sqlite-index-rehearsal)](https://github.com/Onmaynec/sqlite-index-rehearsal/releases)
+[![Тесты](https://github.com/Onmaynec/sqlite-index-rehearsal/actions/workflows/ci.yml/badge.svg)](https://github.com/Onmaynec/sqlite-index-rehearsal/actions/workflows/ci.yml) [![Версия](https://img.shields.io/github/v/release/Onmaynec/sqlite-index-rehearsal)](https://github.com/Onmaynec/sqlite-index-rehearsal/releases)
 
-Try SQLite indexes before changing your database.
+Проверяйте индексы SQLite до внесения изменений в базу данных.
 
-Index Rehearsal runs a read workload against a disposable copy of your SQLite database, creates candidate indexes on separate copies, and measures what actually changes. It reports query timings, planner output, storage growth, index construction time, and whether the query results still agree.
+Index Rehearsal выполняет набор запросов на временной копии базы SQLite, строит предложенные индексы на отдельных копиях и измеряет эффект. В отчёте доступны время выполнения запросов, планы выполнения, прирост размера базы, время создания индексов и проверка совпадения результатов.
 
-![Example workload result](docs/benchmark.svg)
+![Результаты тестовой нагрузки](docs/benchmark.svg)
 
-[Example HTML report](docs/example.html)
+[Пример HTML-отчёта](docs/example.html)
 
-## Install
+## Установка
 
-Download `indexrehearsal.pyz` from [Releases](https://github.com/Onmaynec/sqlite-index-rehearsal/releases/latest). Python 3.10 or newer is required; there are no third-party runtime packages.
+Скачайте `indexrehearsal.pyz` из [последнего релиза](https://github.com/Onmaynec/sqlite-index-rehearsal/releases/latest). Нужен Python 3.10 или новее. Сторонних зависимостей нет.
 
 ```sh
 python indexrehearsal.pyz --version
 python indexrehearsal.pyz app.sqlite workload.json --html report.html
 ```
 
-Alternatively, install the release wheel with pipx or install from a source checkout:
+Также можно установить wheel из релиза через pipx или установить программу из локальной копии исходников:
 
 ```sh
 python -m pip install .
 indexrehearsal app.sqlite workload.json --format json
 ```
 
-## Try it
+## Быстрый старт
 
-From a source checkout:
+В каталоге с исходниками выполните:
 
 ```sh
 python examples/create_demo.py demo.sqlite
 indexrehearsal demo.sqlite examples/workload.json --html report.html
 ```
 
-The demo creates a reproducible 60,000-row events table and tests a single-column index against a set of two composite indexes. Open the HTML report in a browser.
+Пример создаёт воспроизводимую таблицу событий на 60 000 строк и сравнивает одиночный индекс с набором из двух составных индексов. Откройте полученный HTML-отчёт в браузере.
 
-## Describe a workload
+## Описание нагрузки
 
 ```json
 {
   "queries": [
     {
-      "name": "Recent account events",
+      "name": "Последние события аккаунта",
       "sql": "SELECT id, created_at FROM events WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT 20",
       "params": [42],
       "ordered": true
@@ -51,7 +51,7 @@ The demo creates a reproducible 60,000-row events table and tests a single-colum
   ],
   "candidates": [
     {
-      "name": "Account and time",
+      "name": "Аккаунт и время",
       "indexes": [
         {
           "name": "idx_events_account_time",
@@ -64,39 +64,39 @@ The demo creates a reproducible 60,000-row events table and tests a single-colum
 }
 ```
 
-Each candidate is a set of indexes tested together against the same baseline snapshot. Existing indexes are retained. Candidate sets do not accumulate.
+Каждый вариант — набор индексов, проверяемых вместе на основе одного и того же снимка базы. Уже существующие индексы сохраняются. Индексы из разных вариантов не накапливаются.
 
-Use ordinary deterministic SELECT queries (including CTEs). The source is opened in read-only mode through SQLite's backup API, which captures committed WAL data. Index construction and all measurements happen on copies in a temporary directory.
+Используйте детерминированные запросы SELECT (в том числе с CTE). Исходная база открывается только для чтения. API резервного копирования SQLite учитывает зафиксированные данные из WAL. Построение индексов и измерения выполняются на копиях во временном каталоге.
 
-## Read the results
+## Что показывает отчёт
 
-- Median and nearest-rank p95 of timed executions, including consumption of every returned row.
-- Original SQLite query plans before and after the candidate index set.
-- Used and allocated database page bytes, including statistics.
-- Index creation and optional ANALYZE time.
-- Same-result check: hashes of typed returned rows, with duplicates retained. Use `ordered: true` when order matters.
+- Медиана и 95-й перцентиль времени выполнения, включая чтение всех возвращённых строк.
+- Планы выполнения запросов до и после добавления индексов.
+- Объём занятых и выделенных страниц базы с учётом статистики.
+- Время создания индексов и, при необходимости, выполнения ANALYZE.
+- Проверка совпадения результатов по хешам строк с учётом типов и дубликатов. Если порядок строк важен, задайте `ordered: true`.
 
-The report is available as terminal text, JSON (`--format json`) and a standalone HTML file (`--html report.html`). It does not include row values or query parameters.
+Результаты доступны в терминале, формате JSON (`--format json`) и отдельном HTML-файле (`--html report.html`). Отчёт не содержит значений возвращённых строк или параметров запросов.
 
-Timings are measurements of a local warm workload, not a prediction of production throughput. A faster SELECT does not mean an index is worthwhile: extra indexes consume storage and add write overhead, which this version does not benchmark.
+Измеряется локальная нагрузка с прогретым кешем, а не пропускная способность в продакшене. Ускорение SELECT само по себе не оправдывает добавление индекса: дополнительные индексы занимают место и увеличивают стоимость записи, которую текущая версия не измеряет.
 
-## CI
+## Использование в CI
 
 ```sh
 indexrehearsal app.sqlite workload.json --format json > result.json
 ```
 
-| Exit | Meaning |
+| Код возврата | Значение |
 | --- | --- |
-| 0 | All result checks matched |
-| 1 | One or more result checks differed |
-| 2 | Configuration, database, SQL or execution error |
+| 0 | Все результаты совпали |
+| 1 | Один или несколько результатов различаются |
+| 2 | Ошибка конфигурации, базы, SQL или выполнения |
 
-A successful result does not assert a performance improvement. Timing gates are intentionally not implemented.
+Код 0 не гарантирует улучшения производительности. Пороговые проверки времени выполнения намеренно не реализованы.
 
-See [workload reference](docs/workload.md) for limits and measurement details.
+Подробности и ограничения описаны в [справочнике формата нагрузки](docs/workload.md).
 
-## Development
+## Разработка
 
 ```sh
 python -m pip install -e .
@@ -104,4 +104,4 @@ python -m unittest discover -s tests -v
 python scripts/build_zipapp.py
 ```
 
-MIT licensed.
+Лицензия MIT.

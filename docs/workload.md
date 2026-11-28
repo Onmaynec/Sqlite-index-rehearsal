@@ -1,41 +1,41 @@
-# Workload reference
+# Справочник формата нагрузки
 
-The input is a JSON object containing nonempty `queries` and `candidates` arrays. Unknown fields and duplicated JSON keys are rejected.
+На вход передаётся JSON-объект с непустыми массивами `queries` и `candidates`. Неизвестные поля и повторяющиеся ключи JSON не допускаются.
 
-## Options
+## Параметры
 
-| Key | Default | Range or type |
+| Ключ | По умолчанию | Диапазон или тип |
 | --- | --- | --- |
 | runs | 7 | 1–100 |
 | warmup | 2 | 0–20 |
 | timeout_ms | 5000 | 1–300000 |
 | max_rows | 100000 | 1–1000000 |
-| analyze | true | boolean |
+| analyze | true | логический |
 
-There can be up to 50 named queries and 16 named candidate sets. A set contains up to 16 ordinary ascending-column indexes; each index contains up to 32 distinct ordinary columns. Table names and column names must already exist. Column spelling is matched exactly. Existing index names may not be reused.
+Допускается до 50 именованных запросов и 16 наборов индексов. В наборе может быть до 16 обычных индексов с сортировкой по возрастанию, в каждом индексе — до 32 различных обычных столбцов. Таблицы и столбцы должны существовать. Имена столбцов сравниваются точно. Нельзя повторно использовать имена существующих индексов.
 
-Queries have a name, SQL, optional positional params (JSON array of strings, finite numbers and null) and optional ordered flag (default false). SQL must return rows. An SQLite authorizer denies writes, ATTACH, PRAGMA and other non-read operations; query-only mode is also enabled. Treat workloads and databases as trusted local inputs, not sandboxed programs.
+Запрос содержит название, SQL, необязательные позиционные параметры (JSON-массив строк, конечных чисел и null) и флаг ordered (по умолчанию false). SQL должен возвращать строки. Механизм авторизации SQLite запрещает запись, ATTACH, PRAGMA и другие операции, не относящиеся к чтению; также включается режим query_only. Нагрузка и база должны быть доверенными локальными данными: это не среда изолированного выполнения программ.
 
-## Measurement
+## Методика измерений
 
-The online backup API makes a baseline from the committed state of the source. A source in WAL mode may require readable WAL/SHM sidecars. SQLite can create or update its coordination sidecars if needed; no DDL/DML is issued against the source.
+API онлайн-копирования создаёт базовый снимок зафиксированного состояния исходной базы. Для WAL могут понадобиться доступные на чтение сопутствующие файлы WAL/SHM. SQLite при необходимости может создать или обновить файлы координации; никакие операции DDL/DML к исходной базе не применяются.
 
-If analyze is enabled, ANALYZE runs on the baseline and on each candidate after construction. All candidates start from the same analyzed baseline. Index creation is timed together with candidate ANALYZE and commit.
+Если включён analyze, ANALYZE выполняется для базовой копии и каждого варианта после построения индексов. Все варианты создаются из одного базового снимка после анализа. Время создания индексов измеряется вместе с ANALYZE варианта и фиксацией транзакции.
 
-Both connections use the same 16 MiB cache-size setting and in-memory temporary storage. Result verification and plan collection precede warmups. Timed baseline and candidate queries are interleaved, alternating which runs first, and all rows are consumed. Median and nearest-rank p95 are calculated from raw samples, in milliseconds. Small samples make p95 particularly noisy.
+Оба соединения используют одинаковый размер кеша 16 МиБ и временное хранилище в памяти. Проверка результатов и сбор планов предшествуют прогреву. Замеры базового запроса и варианта чередуются, при этом меняется порядок их запуска. Все возвращённые строки считываются. Медиана и p95 (метод ближайшего ранга) рассчитываются из отдельных замеров в миллисекундах. При малом числе замеров p95 особенно чувствителен к шуму.
 
-Result verification is performed once per side before timed runs. Typed rows are encoded with explicit type and length tags and hashed. With ordered=false, row hashes are sorted before the final digest; multiplicity is retained. With ordered=true, returned order is also significant. Column labels and row count must match. Use deterministic SQL and explicit ORDER BY with a unique tie-breaker if result order is important. Avoid random(), time-sensitive expressions, LIMIT without a deterministic order, and floating point aggregates whose rounding can depend on scan order.
+Результаты проверяются один раз для каждой стороны перед замерами. Строки с учётом типов кодируются с явными метками типа и длины, затем хешируются. При ordered=false хеши строк сортируются перед вычислением итогового хеша; дубликаты сохраняются. При ordered=true учитывается и порядок строк. Названия столбцов и число строк должны совпадать. Если порядок важен, используйте детерминированный SQL и явный ORDER BY с уникальным критерием разрешения совпадений. Избегайте random(), выражений, зависящих от времени, LIMIT без детерминированного порядка и агрегатов с плавающей точкой, округление которых может зависеть от порядка обхода.
 
-Storage is reported as page_size × page_count and page_size × (page_count − freelist_count), not file-system blocks or the exact size of a single index. Allocation growth may include statistics.
+Размер базы рассчитывается как page_size × page_count и page_size × (page_count − freelist_count). Это не объём файловых блоков и не точный размер отдельного индекса. Прирост выделенного места может включать статистику.
 
-Each SQL step has a best-effort SQLite progress-handler deadline. Backup and index building use at least 30 seconds per operation. It is not a hard wall-clock or memory quota. Result hashing holds up to max_rows digests in memory. Temporary copies can consume significant disk space, and one candidate is removed after its result is produced. Abrupt process termination can leave a temporary directory containing database data.
+Каждая операция SQL имеет ограничение времени, проверяемое обработчиком прогресса SQLite по возможности. Для копирования и создания индексов отводится не менее 30 секунд на операцию. Это не строгое ограничение реального времени или памяти. При хешировании в памяти хранится до max_rows хешей. Временные копии могут занимать значительное место на диске. Копия каждого варианта удаляется после получения результата. При аварийном завершении процесса временный каталог с данными базы может сохраниться.
 
 ## JSON
 
-Schema version 1 contains SQLite version, database basename, settings, a global result_match flag and candidate objects. Each candidate has its index specifications, build_ms, baseline_size, candidate_size, extra_used_bytes and query results. Each query has row counts, result_match, ordered, two timing objects (median_ms, p95_ms, min_ms, samples_ms), speedup (baseline/candidate median), and two raw plan arrays (id, parent, detail).
+Схема версии 1 содержит версию SQLite, имя файла базы без пути, параметры, общий флаг result_match и объекты вариантов. Каждый вариант содержит описание индексов, build_ms, baseline_size, candidate_size, extra_used_bytes и результаты запросов. В результате запроса доступны число строк, result_match, ordered, два объекта замеров (median_ms, p95_ms, min_ms, samples_ms), speedup (отношение медианы базового запроса к медиане варианта) и два массива необработанных строк плана (id, parent, detail).
 
-SQLite plan detail strings are shown as provided, not parsed into stable categories. Their format may change between SQLite versions. See the official [EXPLAIN QUERY PLAN documentation](https://sqlite.org/eqp.html).
+Строки detail выводятся в том виде, в котором их возвращает SQLite, без разбиения на фиксированные категории. Их формат может отличаться между версиями SQLite. См. официальную [документацию EXPLAIN QUERY PLAN](https://sqlite.org/eqp.html).
 
-## Current boundaries
+## Текущие ограничения
 
-Only SQLite and read workloads. No automatic index recommendation, index removal, expression or partial indexes, write-latency measurement, concurrent workload replay or production deployment. Reports contain database and index names, query names, plans and timings, not row values. Query plans may contain schema details; review before sharing.
+Поддерживаются только SQLite и запросы на чтение. Нет автоматического подбора индексов, проверки удаления индексов, индексов по выражениям и частичных индексов, измерения задержек записи, воспроизведения параллельной нагрузки и развёртывания изменений. Отчёты содержат названия баз, индексов и запросов, планы и время выполнения, но не значения возвращённых строк. Планы могут раскрывать детали схемы базы; проверьте отчёт перед передачей другим людям.

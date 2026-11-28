@@ -1,12 +1,12 @@
-# Contributing
+# Участие в разработке
 
-Python 3.10+ with its standard SQLite module is enough to run the test suite.
+Для запуска тестов достаточно Python 3.10+ со стандартным модулем SQLite.
 
 ```sh
 python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-For a bug, include the SQLite version, workload configuration, command, and a small synthetic database generator. Do not upload production databases. Timing assertions must not depend on absolute milliseconds; test result equality, execution constraints and index isolation instead.
+При сообщении об ошибке укажите версию SQLite, конфигурацию нагрузки, команду запуска и генератор небольшой тестовой базы. Не прикладывайте рабочие базы данных. Тесты не должны зависеть от абсолютного времени выполнения в миллисекундах: проверяйте совпадение результатов, ограничения выполнения и изоляцию индексов.
 
-Changes to benchmark methodology should describe why the measurements are more meaningful and what limitations remain. Open an issue before adding another database engine.
+При изменении методики измерений обоснуйте, чем новый способ полезнее, и укажите оставшиеся ограничения. Перед добавлением поддержки другой СУБД откройте задачу для обсуждения.

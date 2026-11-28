@@ -1,10 +1,10 @@
-# Roadmap
+# План развития
 
-Near-term work is driven by reproducible workloads and issues rather than a fixed release calendar.
+Ближайшие изменения определяются воспроизводимыми нагрузками и открытыми задачами, а не жёстким графиком релизов.
 
-- Add per-candidate measurement of write overhead on resettable copies.
-- Add explicit index removal experiments and partial-index support.
-- Improve report comparison across SQLite versions and platforms.
-- Explore workload capture formats with parameter redaction.
+- Измерение затрат на запись для каждого набора индексов на восстанавливаемых копиях ([#1](https://github.com/Onmaynec/sqlite-index-rehearsal/issues/1)).
+- Проверка удаления существующих индексов и поддержка частичных индексов ([#2](https://github.com/Onmaynec/sqlite-index-rehearsal/issues/2)).
+- Сравнение отчётов между версиями SQLite и платформами ([#3](https://github.com/Onmaynec/sqlite-index-rehearsal/issues/3)).
+- Исследование форматов записи реальной нагрузки с удалением конфиденциальных параметров.
 
-Benchmarks and result checks should remain independent. The tool should not apply schema changes to a source database.
+Измерения производительности и проверка корректности результатов должны оставаться независимыми. Утилита не должна изменять схему исходной базы.

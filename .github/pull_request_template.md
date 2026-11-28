@@ -1,7 +1,7 @@
-## Change
+## Изменения
 
-## Verification
+## Проверка
 
-- [ ] Tests pass locally.
-- [ ] New or changed behavior is covered by tests.
-- [ ] Documentation matches the behavior.
+- [ ] Тесты проходят локально.
+- [ ] Новое или изменённое поведение покрыто тестами.
+- [ ] Документация соответствует изменениям.

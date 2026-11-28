@@ -1,17 +1,17 @@
-name: Feature request
-description: Suggest a change to indexrehearsal
+name: Предложение улучшения
+description: Предложить изменение в indexrehearsal
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Use case
-      description: What database workload are you trying to investigate?
+      label: Сценарий использования
+      description: Какую нагрузку базы данных вы хотите исследовать?
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed behavior
+      label: Предлагаемое поведение
     validations:
       required: true
