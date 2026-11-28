@@ -11,7 +11,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from . import __version__
-from .config import RehearsalError
+from .config import RehearsalError, validate_index
 
 
 def ident(value):
@@ -54,16 +54,27 @@ def page_usage(conn):
     return {"allocated_bytes": page_size * page_count, "used_bytes": page_size * (page_count - free)}
 
 
+def key_sql(key):
+    term = ident(key["column"]) if "column" in key else "(" + key["expression"] + ")"
+    if "collation" in key:
+        term += " COLLATE " + ident(key["collation"])
+    if "order" in key:
+        term += " " + key["order"]
+    return term
+
+
 def create_index(conn, spec):
+    validate_index(spec)
     table = conn.execute("SELECT name, sql FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE", (spec["table"],)).fetchone()
     if not table or table[0].lower().startswith("sqlite_") or (table[1] or "").lstrip().upper().startswith("CREATE VIRTUAL TABLE"):
         raise RehearsalError(f"unsupported or missing table: {spec['table']}")
-    columns = {row[1]: row[1] for row in conn.execute("PRAGMA table_xinfo(" + ident(table[0]) + ")") if row[6] == 0}
+    columns = {row[1] for row in conn.execute("PRAGMA table_xinfo(" + ident(table[0]) + ")") if row[6] == 0}
+    keys = spec["keys"] if "keys" in spec else [{"column": column} for column in spec["columns"]]
     chosen = []
-    for column in spec["columns"]:
-        if column not in columns:
-            raise RehearsalError(f"unknown ordinary column: {table[0]}.{column}")
-        chosen.append(ident(columns[column]))
+    for key in keys:
+        if "column" in key and key["column"] not in columns:
+            raise RehearsalError(f"unknown ordinary column: {table[0]}.{key['column']}")
+        chosen.append(key_sql(key))
     sql = f"CREATE INDEX {ident(spec['name'])} ON {ident(table[0])} ({', '.join(chosen)})"
     if "where" in spec:
         sql += " WHERE " + spec["where"]

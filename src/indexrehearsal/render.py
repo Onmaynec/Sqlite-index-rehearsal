@@ -1,5 +1,13 @@
 import html
 
+from .engine import key_sql
+
+
+def key_list(index):
+    if "columns" in index:
+        return ", ".join(index["columns"])
+    return ", ".join(key_sql(key) for key in index["keys"])
+
 
 def text(report):
     lines = [f"indexrehearsal | {report['database']} | SQLite {report['sqlite_version']}", ""]
@@ -9,7 +17,7 @@ def text(report):
             lines.append(f"  Удалить: {index_name}")
         for index in candidate["indexes"]:
             predicate = " WHERE " + index["where"] if "where" in index else ""
-            lines.append(f"  Добавить: {index['name']} ({', '.join(index['columns'])}){predicate}")
+            lines.append(f"  Добавить: {index['name']} ({key_list(index)}){predicate}")
         for query in candidate["queries"]:
             old, new = query["baseline"]["median_ms"], query["candidate"]["median_ms"]
             factor = query["speedup"]
@@ -92,7 +100,7 @@ def render_html(report):
         indexes = "".join(f"<li><code>{e(index_name)}</code><small>Удалить</small></li>" for index_name in drops)
         for index in candidate["indexes"]:
             predicate = f" WHERE {e(index['where'])}" if "where" in index else ""
-            indexes += f"<li><code>{e(index['name'])}</code><small>Добавить · {e(index['table'])} ({e(', '.join(index['columns']))}){predicate}</small></li>"
+            indexes += f"<li><code>{e(index['name'])}</code><small>Добавить · {e(index['table'])} ({e(key_list(index))}){predicate}</small></li>"
         cards.append(f"""<section class="candidate"><div class="sectionhead"><div><div class="eyebrow">Набор индексов</div><h2>{e(candidate['name'])}</h2></div><div class="tag">+{len(candidate['indexes'])} / −{len(drops)}</div></div>
 <div class="numbers"><div><small>Изменение занятого места</small><strong>{candidate['extra_used_bytes']/1024:+,.1f} КиБ</strong></div><div><small>Подготовка и анализ</small><strong>{ms(candidate['build_ms'])}</strong></div><div><small>Выделенный объём</small><strong>{candidate['candidate_size']['allocated_bytes']/1024:,.1f} КиБ</strong></div></div><ul class="indexes">{indexes}</ul>{''.join(queries)}{''.join(render_write(w) for w in candidate.get('writes', []))}</section>""")
     settings = report["settings"]

@@ -1,0 +1,75 @@
+{
+  "runs": 5,
+  "warmup": 1,
+  "queries": [
+    {
+      "name": "События по аккаунту и времени",
+      "sql": "SELECT account_id, created_at, id FROM events ORDER BY account_id ASC, created_at DESC, id DESC LIMIT 20",
+      "ordered": true
+    },
+    {
+      "name": "Поиск текста без учёта регистра",
+      "sql": "SELECT id FROM events WHERE payload COLLATE NOCASE = ?",
+      "params": ["DEMO EVENT 12345"]
+    },
+    {
+      "name": "Поиск по выражению",
+      "sql": "SELECT id FROM events WHERE lower(payload) = ?",
+      "params": ["demo event 12345"]
+    }
+  ],
+  "writes": [
+    {
+      "name": "Новое событие",
+      "statements": [
+        {
+          "sql": "INSERT INTO events VALUES (?, ?, ?, ?, ?)",
+          "params": [60001, 42, "purchase", 1700060001, "demo event 60001"]
+        }
+      ],
+      "verify": [
+        {
+          "name": "Проверка нового события",
+          "sql": "SELECT id, account_id, kind FROM events WHERE lower(payload) = ?",
+          "params": ["demo event 60001"]
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "Смешанный порядок",
+      "indexes": [
+        {
+          "name": "idx_events_order",
+          "table": "events",
+          "keys": [
+            {"column": "account_id", "order": "ASC"},
+            {"column": "created_at", "order": "DESC"},
+            {"column": "id", "order": "DESC"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Сравнение NOCASE",
+      "indexes": [
+        {
+          "name": "idx_events_payload_nocase",
+          "table": "events",
+          "keys": [{"column": "payload", "collation": "NOCASE"}]
+        }
+      ]
+    },
+    {
+      "name": "Выражение lower",
+      "indexes": [
+        {
+          "name": "idx_events_payload_lower",
+          "table": "events",
+          "keys": [{"expression": "lower(payload)"}]
+        }
+      ]
+    }
+  ]
+}

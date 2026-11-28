@@ -62,6 +62,71 @@ def read_query(query):
         raise RehearsalError("ordered must be boolean")
 
 
+def sql_fragment(value, field):
+    if not isinstance(value, str) or not value.strip() or "\x00" in value or len(value) > 10000:
+        raise RehearsalError(f"{field}: ожидается непустое SQL-выражение длиной до 10000 символов")
+
+
+def index_expression(value):
+    sql_fragment(value, "expression")
+    depth = 0
+    i = 0
+    while i < len(value):
+        char = value[i]
+        if char in ("'", '"', "`", "["):
+            close = "]" if char == "[" else char
+            i += 1
+            while i < len(value):
+                if value[i] == close:
+                    if close != "]" and i + 1 < len(value) and value[i + 1] == close:
+                        i += 2
+                        continue
+                    break
+                i += 1
+            if i == len(value):
+                raise RehearsalError("expression: незакрытая строка или идентификатор")
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                raise RehearsalError("expression: несбалансированные скобки")
+        elif char == ";" or value[i:i + 2] in ("--", "/*", "*/") or (char == "," and depth == 0):
+            raise RehearsalError("expression: допускается одно выражение без SQL-комментариев")
+        i += 1
+    if depth:
+        raise RehearsalError("expression: несбалансированные скобки")
+
+
+def validate_index(index):
+    object_fields(index, ("name", "table"), ("columns", "keys", "where"))
+    name(index["name"])
+    name(index["table"])
+    if ("columns" in index) == ("keys" in index):
+        raise RehearsalError("Укажите ровно одно из полей columns и keys")
+    if "where" in index:
+        sql_fragment(index["where"], "where")
+    if "columns" in index:
+        columns = array(index["columns"], 1, 32)
+        for column in columns:
+            name(column)
+        if len({c.casefold() for c in columns}) != len(columns):
+            raise RehearsalError("duplicate index column")
+        return
+    for key in array(index["keys"], 1, 32):
+        object_fields(key, (), ("column", "expression", "order", "collation"))
+        if ("column" in key) == ("expression" in key):
+            raise RehearsalError("Ключ индекса должен содержать ровно одно из полей column и expression")
+        if "column" in key:
+            name(key["column"])
+        else:
+            index_expression(key["expression"])
+        if "order" in key and key["order"] not in ("ASC", "DESC"):
+            raise RehearsalError("order: допустимы только ASC и DESC")
+        if "collation" in key:
+            name(key["collation"])
+
+
 def load_config(path, *, require_candidates=True):
     def pairs(items):
         out = {}
@@ -124,18 +189,7 @@ def load_config(path, *, require_candidates=True):
         if not indexes and not drops:
             raise RehearsalError("candidate must add or remove at least one index")
         for index in indexes:
-            object_fields(index, ("name", "table", "columns"), ("where",))
-            name(index["name"])
-            name(index["table"])
-            if "where" in index:
-                predicate = index["where"]
-                if not isinstance(predicate, str) or not predicate.strip() or "\x00" in predicate or len(predicate) > 10000:
-                    raise RehearsalError("where must be a nonempty SQL predicate of at most 10000 characters")
-            columns = array(index["columns"], 1, 32)
-            for column in columns:
-                name(column)
-            if len({c.casefold() for c in columns}) != len(columns):
-                raise RehearsalError("duplicate index column")
+            validate_index(index)
         unique_names(candidate["indexes"])
     unique_names(cfg["candidates"], reserved=("baseline",))
     return cfg
