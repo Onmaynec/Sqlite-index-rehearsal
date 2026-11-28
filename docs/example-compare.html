@@ -1,0 +1,21 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Index Rehearsal · сравнение</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#090909;color:#fafafa;font:14px/1.55 system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:32px 20px}h1{font-size:clamp(25px,5vw,40px);letter-spacing:-.04em;margin:8px 0}h2{font-size:21px}h3{font-size:18px;margin:3px 0;overflow-wrap:anywhere}h4{margin:0}small,.muted{color:#aaa}.bad{color:#ffa8a8}.passed{color:#94d7ae}.failed,.incomparable{color:#ffa8a8}.summary,article{background:#111;border:1px solid #292929;border-radius:12px;padding:18px;margin:14px 0}.summary strong{font-size:22px}header{display:flex;justify-content:space-between;align-items:center;gap:12px}.metrics,.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:15px}.plans{grid-template-columns:1fr 1fr}.metrics>div{border:1px solid #292929;padding:12px;border-radius:8px}.metrics strong,.metrics span{display:block;overflow-wrap:anywhere}.metrics strong{font-variant-numeric:tabular-nums;margin:6px 0}details{border-top:1px solid #292929;padding-top:8px}li{overflow-wrap:anywhere}@media(max-width:650px){.metrics,.plans{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}</style></head><body><main>
+<small>INDEX REHEARSAL / СРАВНЕНИЕ</small><h1>Сравнение отчётов</h1><p class="muted">SQLite 3.53.1 → 3.53.1</p>
+<section class="summary"><strong class="passed">Проверка пройдена</strong><p>Общих измерений: 4 · превышений порога: 0 · пороги: 10% и 0.1 мс</p><ul></ul></section>
+<article><header><div><small>Два составных индекса / Чтение</small><h3>Покупки по аккаунту</h3></div><span class='muted'>В пределах порога</span></header>
+<div class="metrics"><div><small>Медиана варианта</small><strong>0.012 мс → 0.008 мс</strong><span class="muted">-34.5%</span></div>
+<div><small>Медиана базы</small><strong>1.773 мс → 1.677 мс</strong></div>
+<div><small>Вариант / база</small><strong>0.007× → 0.005×</strong><span>-30.7%</span></div></div>
+<p class="muted">p95 варианта: 0.014 мс → 0.008 мс</p></article><article><header><div><small>Два составных индекса / Запись</small><h3>Вставка, изменение и удаление событий</h3></div><span class='muted'>В пределах порога</span></header>
+<div class="metrics"><div><small>Медиана варианта</small><strong>1.615 мс → 1.603 мс</strong><span class="muted">-0.8%</span></div>
+<div><small>Медиана базы</small><strong>0.210 мс → 0.206 мс</strong></div>
+<div><small>Вариант / база</small><strong>7.695× → 7.778×</strong><span>+1.1%</span></div></div>
+<p class="muted">p95 варианта: 1.836 мс → 1.704 мс</p></article><article><header><div><small>Обычный индекс / Чтение</small><h3>Покупки по аккаунту</h3></div><span class='muted'>В пределах порога</span></header>
+<div class="metrics"><div><small>Медиана варианта</small><strong>0.033 мс → 0.042 мс</strong><span class="muted">+26.6%</span></div>
+<div><small>Медиана базы</small><strong>1.704 мс → 1.751 мс</strong></div>
+<div><small>Вариант / база</small><strong>0.019× → 0.024×</strong><span>+23.2%</span></div></div>
+<p class="muted">p95 варианта: 0.042 мс → 0.048 мс</p></article><article><header><div><small>Обычный индекс / Запись</small><h3>Вставка, изменение и удаление событий</h3></div><span class='muted'>В пределах порога</span></header>
+<div class="metrics"><div><small>Медиана варианта</small><strong>0.702 мс → 0.708 мс</strong><span class="muted">+0.8%</span></div>
+<div><small>Медиана базы</small><strong>0.183 мс → 0.193 мс</strong></div>
+<div><small>Вариант / база</small><strong>3.832× → 3.671×</strong><span>-4.2%</span></div></div>
+<p class="muted">p95 варианта: 0.759 мс → 0.825 мс</p></article><section class='summary'><h2>Дополнительное занятое место</h2><ul><li>Два составных индекса: +1,949,696 → +1,949,696 байт (изменение +0)</li><li>Обычный индекс: +618,496 → +618,496 байт (изменение +0)</li></ul></section><ul></ul><footer class="muted">Пороговая проверка медиан не является статистическим тестом. Учитывайте разброс, оборудование и условия измерения.</footer></main></body></html>

@@ -1,4 +1,6 @@
 import hashlib
+import json
+import platform
 import math
 import sqlite3
 import statistics
@@ -8,6 +10,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from . import __version__
 from .config import RehearsalError
 
 
@@ -317,6 +320,20 @@ def run_candidate(baseline, candidate_path, candidate, cfg):
     }
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def workload_sha256(cfg):
+    data = {"queries": cfg["queries"], "writes": cfg.get("writes", [])}
+    raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    return hashlib.sha256(raw.encode("ascii")).hexdigest()
+
+
 def rehearse(source, cfg):
     source = Path(source)
     if not source.is_file():
@@ -325,6 +342,7 @@ def rehearse(source, cfg):
         root = Path(temp)
         base = root / "baseline.sqlite"
         snapshot(source, base, max(30000, cfg["timeout_ms"]))
+        source_sha256 = file_sha256(base)
         with closing(sqlite3.connect(base)) as conn:
             configure(conn)
             if cfg["analyze"]:
@@ -341,6 +359,10 @@ def rehearse(source, cfg):
                 raise RehearsalError(f"{candidate['name']}: {error}") from error
         return {
             "schema_version": 1, "sqlite_version": sqlite3.sqlite_version,
+            "tool_version": __version__, "measurement_version": 1,
+            "source_sha256": source_sha256, "workload_sha256": workload_sha256(cfg),
+            "environment": {"python": platform.python_version(), "system": platform.system(),
+                            "release": platform.release(), "machine": platform.machine()},
             "database": source.name, "settings": {k: cfg[k] for k in ("runs", "warmup", "timeout_ms", "max_rows", "analyze")},
             "candidates": candidates,
             "result_match": all(q["result_match"] for c in candidates for q in c["queries"] + c["writes"]),

@@ -6,12 +6,42 @@ from pathlib import Path
 
 from . import __version__
 from .config import RehearsalError, load_config
+from .compare import compare_reports, exit_code, load_report
+from .compare_render import compare_html, compare_text
 from .engine import rehearse
 from .render import render_html, text
 
 
+def compare_main(argv):
+    parser = argparse.ArgumentParser(prog="indexrehearsal compare", description="Сравнить два сохранённых JSON-отчёта.")
+    parser.add_argument("before", type=Path)
+    parser.add_argument("after", type=Path)
+    parser.add_argument("--threshold-pct", type=float, default=10.0, help="порог роста медианы, проценты")
+    parser.add_argument("--threshold-ms", type=float, default=0.1, help="абсолютный порог роста, миллисекунды")
+    parser.add_argument("--allow-incomparable", action="store_true", help="разрешить проверку при различиях метаданных")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--html", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.html and (args.html.exists() or args.html.is_symlink()):
+            raise RehearsalError("HTML-отчёт уже существует; выберите другой путь")
+        result = compare_reports(load_report(args.before), load_report(args.after),
+                                 args.threshold_pct, args.threshold_ms, args.allow_incomparable)
+        if args.html:
+            with args.html.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(compare_html(result))
+        print(json.dumps(result, ensure_ascii=True, indent=2, allow_nan=False) if args.format == "json" else compare_text(result))
+        return exit_code(result)
+    except (RehearsalError, OSError, ValueError, OverflowError) as error:
+        print(f"indexrehearsal: {error}", file=sys.stderr)
+        return 2
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Try indexes on a disposable copy of a SQLite database.")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "compare":
+        return compare_main(argv[1:])
+    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Сравнение отчётов: indexrehearsal compare --help")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)
