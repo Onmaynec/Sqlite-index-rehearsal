@@ -62,7 +62,21 @@ def create_index(conn, spec):
             raise RehearsalError(f"unknown ordinary column: {table[0]}.{column}")
         chosen.append(ident(columns[column]))
     sql = f"CREATE INDEX {ident(spec['name'])} ON {ident(table[0])} ({', '.join(chosen)})"
+    if "where" in spec:
+        sql += " WHERE " + spec["where"]
     conn.execute(sql)
+
+
+def drop_index(conn, index_name):
+    row = conn.execute(
+        "SELECT name, sql FROM main.sqlite_schema WHERE type='index' AND name=? COLLATE NOCASE",
+        (index_name,),
+    ).fetchone()
+    if not row:
+        raise RehearsalError(f"index to remove does not exist: {index_name}")
+    if row[1] is None or row[0].lower().startswith("sqlite_"):
+        raise RehearsalError(f"cannot remove a reserved SQLite index: {index_name}")
+    conn.execute("DROP INDEX main." + ident(row[0]))
 
 
 def read_authorizer(action, arg1, arg2, db, source):
@@ -150,6 +164,9 @@ def run_candidate(baseline, candidate_path, candidate, cfg):
         configure(trial)
         start = time.perf_counter_ns()
         with deadline(trial, max(30000, cfg["timeout_ms"])):
+            trial.execute("BEGIN")
+            for index_name in candidate.get("drop_indexes", []):
+                drop_index(trial, index_name)
             for spec in candidate["indexes"]:
                 create_index(trial, spec)
             if cfg["analyze"]:
@@ -180,7 +197,8 @@ def run_candidate(baseline, candidate_path, candidate, cfg):
                 "baseline_plan": baseline_plan, "candidate_plan": trial_plan,
             })
         return {
-            "name": candidate["name"], "indexes": candidate["indexes"], "build_ms": build_ms,
+            "name": candidate["name"], "indexes": candidate["indexes"],
+            "drop_indexes": candidate.get("drop_indexes", []), "build_ms": build_ms,
             "baseline_size": base_size, "candidate_size": trial_size,
             "extra_used_bytes": trial_size["used_bytes"] - base_size["used_bytes"],
             "queries": queries,

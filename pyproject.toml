@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sqlite-index-rehearsal"
-version = "0.1.0"
-description = "Try SQLite indexes on a disposable copy before changing your database."
+version = "0.2.0"
+description = "Проверка индексов SQLite на временной копии базы данных."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

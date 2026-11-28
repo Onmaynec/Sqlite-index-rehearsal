@@ -1,11 +1,15 @@
+import argparse
 import random
 import sqlite3
-import sys
 from pathlib import Path
 
 
 def main():
-    path = Path(sys.argv[1] if len(sys.argv) > 1 else "demo.sqlite")
+    parser = argparse.ArgumentParser(description="Создать тестовую базу событий.")
+    parser.add_argument("database", nargs="?", type=Path, default=Path("demo.sqlite"))
+    parser.add_argument("--existing-index", action="store_true")
+    args = parser.parse_args()
+    path = args.database
     with path.open("xb"):
         pass
     rng = random.Random(42)
@@ -16,6 +20,8 @@ def main():
             ((i, rng.randrange(1, 501), rng.choice(("click", "purchase", "view")),
               1700000000 + i, "demo event " + str(i)) for i in range(1, 60001)),
         )
+        if args.existing_index:
+            conn.execute("CREATE INDEX idx_events_account ON events(account_id)")
     print(path)
 
 

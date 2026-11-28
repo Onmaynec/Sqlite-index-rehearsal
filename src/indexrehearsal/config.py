@@ -83,12 +83,28 @@ def load_config(path):
             raise RehearsalError("ordered must be boolean")
     unique_names(cfg["queries"])
     for candidate in array(cfg["candidates"], 1, 16):
-        object_fields(candidate, ("name", "indexes"))
+        object_fields(candidate, ("name",), ("indexes", "drop_indexes"))
         name(candidate["name"])
-        for index in array(candidate["indexes"], 1, 16):
-            object_fields(index, ("name", "table", "columns"))
+        candidate.setdefault("indexes", [])
+        candidate.setdefault("drop_indexes", [])
+        drops = array(candidate["drop_indexes"], 0, 16)
+        for index_name in drops:
+            name(index_name)
+        if len({item.casefold() for item in drops}) != len(drops):
+            raise RehearsalError("duplicate index removal")
+        if any(item.casefold().startswith("sqlite_") for item in drops):
+            raise RehearsalError("cannot remove a reserved SQLite index")
+        indexes = array(candidate["indexes"], 0, 16)
+        if not indexes and not drops:
+            raise RehearsalError("candidate must add or remove at least one index")
+        for index in indexes:
+            object_fields(index, ("name", "table", "columns"), ("where",))
             name(index["name"])
             name(index["table"])
+            if "where" in index:
+                predicate = index["where"]
+                if not isinstance(predicate, str) or not predicate.strip() or "\x00" in predicate or len(predicate) > 10000:
+                    raise RehearsalError("where must be a nonempty SQL predicate of at most 10000 characters")
             columns = array(index["columns"], 1, 32)
             for column in columns:
                 name(column)

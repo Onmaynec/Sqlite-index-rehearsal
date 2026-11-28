@@ -1,0 +1,45 @@
+{
+  "runs": 9,
+  "warmup": 2,
+  "queries": [
+    {
+      "name": "Покупки по аккаунту",
+      "sql": "SELECT count(*) FROM events WHERE account_id = ? AND kind = 'purchase'",
+      "params": [42]
+    },
+    {
+      "name": "Все события аккаунта",
+      "sql": "SELECT count(*) FROM events WHERE account_id = ?",
+      "params": [42]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "Удалить существующий индекс",
+      "drop_indexes": ["idx_events_account"]
+    },
+    {
+      "name": "Заменить обычный индекс частичным",
+      "drop_indexes": ["idx_events_account"],
+      "indexes": [
+        {
+          "name": "idx_events_account",
+          "table": "events",
+          "columns": ["account_id"],
+          "where": "kind = 'purchase'"
+        }
+      ]
+    },
+    {
+      "name": "Добавить частичный индекс и сохранить обычный",
+      "indexes": [
+        {
+          "name": "idx_events_purchase",
+          "table": "events",
+          "columns": ["account_id"],
+          "where": "kind = 'purchase'"
+        }
+      ]
+    }
+  ]
+}

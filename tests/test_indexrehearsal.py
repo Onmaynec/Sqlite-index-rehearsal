@@ -68,6 +68,103 @@ class RehearsalTests(unittest.TestCase):
         second = result["candidates"][1]["queries"][0]
         self.assertFalse(any("ix_account" in p["detail"] for p in second["candidate_plan"]))
 
+    def test_partial_index(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("UPDATE events SET kind='purchase' WHERE id % 2 = 0")
+            conn.commit()
+        self.cfg["queries"] = [
+            {"name": "purchases", "sql": "SELECT id FROM events WHERE account=? AND kind='purchase'", "params": [12]},
+            {"name": "all", "sql": "SELECT id FROM events WHERE account=?", "params": [12]},
+        ]
+        self.cfg["candidates"][0]["indexes"][0]["where"] = "kind='purchase'"
+        result = self.run_lab()
+        self.assertTrue(result["result_match"])
+        queries = result["candidates"][0]["queries"]
+        self.assertTrue(any("ix_account" in p["detail"] for p in queries[0]["candidate_plan"]))
+        self.assertFalse(any("ix_account" in p["detail"] for p in queries[1]["candidate_plan"]))
+
+    def test_drop_index_isolated(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("CREATE INDEX ix_existing ON events(account)")
+            conn.commit()
+        before = self.db.read_bytes()
+        self.cfg["candidates"] = [
+            {"name": "drop", "drop_indexes": ["IX_EXISTING"]},
+            {"name": "keep", "indexes": [{"name": "ix_kind", "table": "events", "columns": ["kind"]}]},
+        ]
+        result = self.run_lab()
+        removed, kept = result["candidates"]
+        self.assertTrue(result["result_match"])
+        self.assertEqual(removed["indexes"], [])
+        self.assertEqual(removed["drop_indexes"], ["IX_EXISTING"])
+        self.assertLess(removed["extra_used_bytes"], 0)
+        self.assertTrue(any("ix_existing" in p["detail"] for p in removed["queries"][0]["baseline_plan"]))
+        self.assertFalse(any("ix_existing" in p["detail"] for p in removed["queries"][0]["candidate_plan"]))
+        self.assertTrue(any("ix_existing" in p["detail"] for p in kept["queries"][0]["candidate_plan"]))
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_replace_index_with_same_name(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("CREATE INDEX ix_account ON events(kind)")
+            conn.commit()
+        before = self.db.read_bytes()
+        self.cfg["candidates"][0]["drop_indexes"] = ["ix_account"]
+        result = self.run_lab()
+        self.assertTrue(result["result_match"])
+        self.assertTrue(any("ix_account" in p["detail"] for p in result["candidates"][0]["queries"][0]["candidate_plan"]))
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_missing_index_removal(self):
+        self.cfg["candidates"] = [{"name": "missing", "drop_indexes": ["missing"]}]
+        with self.assertRaisesRegex(RehearsalError, "index to remove does not exist"):
+            self.run_lab()
+
+    def test_invalid_index_changes(self):
+        for candidate in (
+            {"name": "empty"},
+            {"name": "duplicate", "drop_indexes": ["ix", "IX"]},
+            {"name": "auto", "drop_indexes": ["sqlite_autoindex_events_1"]},
+            {"name": "wrong type", "drop_indexes": "ix"},
+            {"name": "empty predicate", "indexes": [{"name": "ix", "table": "events", "columns": ["account"], "where": " "}]},
+            {"name": "numeric predicate", "indexes": [{"name": "ix", "table": "events", "columns": ["account"], "where": 1}]},
+        ):
+            with self.subTest(candidate=candidate):
+                self.cfg["candidates"] = [candidate]
+                with self.assertRaises(RehearsalError):
+                    self.write()
+
+    def test_invalid_partial_predicates(self):
+        for predicate in ("missing=1", "random()=1", "account=?", "account IN (SELECT account FROM events)", "account=1; DROP TABLE events"):
+            with self.subTest(predicate=predicate):
+                before = self.db.read_bytes()
+                self.cfg["candidates"][0]["indexes"][0]["where"] = predicate
+                self.assertEqual(self.cli()[0], 2)
+                self.assertEqual(self.db.read_bytes(), before)
+
+    def test_quoted_index_removal(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as conn:
+            conn.execute('CREATE INDEX "odd "" index" ON events(account)')
+            conn.commit()
+        self.cfg["candidates"] = [{"name": "drop", "drop_indexes": ['odd " index']}]
+        self.assertTrue(self.run_lab()["result_match"])
+
+    def test_report_index_operations(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("CREATE INDEX ix_old ON events(account)")
+            conn.commit()
+        candidate = self.cfg["candidates"][0]
+        candidate["drop_indexes"] = ["ix_old"]
+        candidate["indexes"][0]["where"] = "kind <> '<script>'"
+        out = self.root / "report.html"
+        code, stdout, stderr = self.cli("--html", out)
+        self.assertEqual(code, 0)
+        self.assertIn("Удалить: ix_old", stdout)
+        self.assertIn("WHERE kind <> '<script>'", stdout)
+        html = out.read_text(encoding="utf-8")
+        self.assertIn("ix_old", html)
+        self.assertIn("&lt;script&gt;", html)
+        self.assertNotIn("<script>", html)
+
     def test_wal_snapshot(self):
         with contextlib.closing(sqlite3.connect(self.db)) as writer:
             writer.execute("PRAGMA journal_mode=WAL")
