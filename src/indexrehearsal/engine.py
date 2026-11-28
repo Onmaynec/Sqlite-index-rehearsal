@@ -157,6 +157,112 @@ def stats(samples):
     }
 
 
+def run_write_sample(template, workload, cfg):
+    with tempfile.TemporaryDirectory(dir=template.parent, prefix="write-") as temp:
+        target = Path(temp) / "sample.sqlite"
+        snapshot(template, target, max(30000, cfg["timeout_ms"]))
+        with closing(sqlite3.connect(target, isolation_level=None, cached_statements=0)) as conn:
+            configure(conn)
+            if conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0].lower() != "delete":
+                raise RehearsalError("cannot select DELETE journal mode")
+            conn.execute("PRAGMA synchronous=FULL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            tables = conn.execute("PRAGMA main.table_list").fetchall()
+            if not tables:
+                raise RehearsalError("write workloads require SQLite 3.37 or newer")
+            allowed_tables = {row[1] for row in tables if row[0] == "main"
+                              and row[2] == "table" and not row[1].lower().startswith("sqlite_")}
+            dml = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE}
+            wrote = False
+
+            def authorize(action, arg1, arg2, db, source):
+                nonlocal wrote
+                if action in dml:
+                    if db != "main" or arg1 not in allowed_tables:
+                        return sqlite3.SQLITE_DENY
+                    wrote = True
+                    return sqlite3.SQLITE_OK
+                return read_authorizer(action, arg1, arg2, db, source)
+
+            before = page_usage(conn)
+            changes = []
+            try:
+                with deadline(conn, cfg["timeout_ms"]):
+                    start = time.perf_counter_ns()
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.set_authorizer(authorize)
+                    for statement in workload["statements"]:
+                        wrote = False
+                        count = conn.total_changes
+                        cursor = conn.execute(statement["sql"], statement["params"])
+                        if not wrote or cursor.description is not None:
+                            cursor.close()
+                            raise RehearsalError("write statements must be INSERT, UPDATE or DELETE without RETURNING")
+                        changes.append(conn.total_changes - count)
+                        cursor.close()
+                    conn.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
+                    conn.commit()
+                    elapsed = (time.perf_counter_ns() - start) / 1_000_000
+            except BaseException:
+                conn.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
+                if conn.in_transaction:
+                    conn.rollback()
+                raise
+            after = page_usage(conn)
+            lock_reads(conn)
+            checks = [verify_result(conn, query, cfg) for query in workload["verify"]]
+            return {
+                "ms": elapsed,
+                "changes": changes,
+                "checks": checks,
+                "used_growth": after["used_bytes"] - before["used_bytes"],
+                "allocated_growth": after["allocated_bytes"] - before["allocated_bytes"],
+            }
+
+
+def compare_writes(baseline, candidate, workload, cfg):
+    templates = (baseline, candidate)
+    references = [run_write_sample(template, workload, cfg) for template in templates]
+    samples = [[], []]
+    stable = [True, True]
+    check_matches = [a == b for a, b in zip(references[0]["checks"], references[1]["checks"])]
+    changes_match = references[0]["changes"] == references[1]["changes"]
+    for i in range(cfg["warmup"] + cfg["runs"]):
+        for j in (0, 1) if i % 2 == 0 else (1, 0):
+            sample = run_write_sample(templates[j], workload, cfg)
+            reference = references[j]
+            same_changes = sample["changes"] == reference["changes"]
+            same_checks = [a == b for a, b in zip(sample["checks"], reference["checks"])]
+            stable[j] &= same_changes and all(same_checks)
+            changes_match &= same_changes
+            check_matches = [old and new for old, new in zip(check_matches, same_checks)]
+            if i >= cfg["warmup"]:
+                samples[j].append(sample["ms"])
+    a, b = map(stats, samples)
+    return {
+        "name": workload["name"],
+        "statement_count": len(workload["statements"]),
+        "baseline": a, "candidate": b,
+        "slowdown": b["median_ms"] / a["median_ms"] if a["median_ms"] else None,
+        "baseline_changes": references[0]["changes"],
+        "candidate_changes": references[1]["changes"],
+        "changes_match": changes_match,
+        "baseline_stable": stable[0], "candidate_stable": stable[1],
+        "baseline_used_growth_bytes": references[0]["used_growth"],
+        "candidate_used_growth_bytes": references[1]["used_growth"],
+        "baseline_allocated_growth_bytes": references[0]["allocated_growth"],
+        "candidate_allocated_growth_bytes": references[1]["allocated_growth"],
+        "verification": [
+            {"name": query["name"], "rows": left[1], "candidate_rows": right[1],
+             "ordered": query["ordered"], "result_match": match}
+            for query, left, right, match in zip(workload["verify"], references[0]["checks"],
+                                                  references[1]["checks"], check_matches)
+        ],
+        "result_match": changes_match and all(check_matches),
+    }
+
+
+
 def run_candidate(baseline, candidate_path, candidate, cfg):
     snapshot(baseline, candidate_path, max(30000, cfg["timeout_ms"]))
     with closing(sqlite3.connect(baseline)) as original, closing(sqlite3.connect(candidate_path)) as trial:
@@ -196,13 +302,19 @@ def run_candidate(baseline, candidate_path, candidate, cfg):
                 "speedup": a["median_ms"] / b["median_ms"] if b["median_ms"] else None,
                 "baseline_plan": baseline_plan, "candidate_plan": trial_plan,
             })
-        return {
-            "name": candidate["name"], "indexes": candidate["indexes"],
-            "drop_indexes": candidate.get("drop_indexes", []), "build_ms": build_ms,
-            "baseline_size": base_size, "candidate_size": trial_size,
-            "extra_used_bytes": trial_size["used_bytes"] - base_size["used_bytes"],
-            "queries": queries,
-        }
+    writes = []
+    for workload in cfg.get("writes", []):
+        try:
+            writes.append(compare_writes(baseline, candidate_path, workload, cfg))
+        except (sqlite3.Error, sqlite3.Warning, RehearsalError, OverflowError) as error:
+            raise RehearsalError(f"{workload['name']}: {error}") from error
+    return {
+        "name": candidate["name"], "indexes": candidate["indexes"],
+        "drop_indexes": candidate.get("drop_indexes", []), "build_ms": build_ms,
+        "baseline_size": base_size, "candidate_size": trial_size,
+        "extra_used_bytes": trial_size["used_bytes"] - base_size["used_bytes"],
+        "queries": queries, "writes": writes,
+    }
 
 
 def rehearse(source, cfg):
@@ -230,5 +342,6 @@ def rehearse(source, cfg):
         return {
             "schema_version": 1, "sqlite_version": sqlite3.sqlite_version,
             "database": source.name, "settings": {k: cfg[k] for k in ("runs", "warmup", "timeout_ms", "max_rows", "analyze")},
-            "candidates": candidates, "result_match": all(q["result_match"] for c in candidates for q in c["queries"]),
+            "candidates": candidates,
+            "result_match": all(q["result_match"] for c in candidates for q in c["queries"] + c["writes"]),
         }

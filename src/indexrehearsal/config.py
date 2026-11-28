@@ -42,6 +42,26 @@ def unique_names(items, reserved=()):
         seen.add(key)
 
 
+def sql_params(statement):
+    if not isinstance(statement["sql"], str) or not statement["sql"].strip():
+        raise RehearsalError("query sql must be nonempty")
+    statement.setdefault("params", [])
+    if not isinstance(statement["params"], list) or any(
+        type(p) not in (int, float, str, type(None)) or (type(p) is float and not math.isfinite(p))
+        for p in statement["params"]
+    ):
+        raise RehearsalError("params must be an array of SQLite scalar values")
+
+
+def read_query(query):
+    object_fields(query, ("name", "sql"), ("params", "ordered"))
+    name(query["name"])
+    sql_params(query)
+    query.setdefault("ordered", False)
+    if type(query["ordered"]) is not bool:
+        raise RehearsalError("ordered must be boolean")
+
+
 def load_config(path):
     def pairs(items):
         out = {}
@@ -56,7 +76,9 @@ def load_config(path):
 
     with Path(path).open(encoding="utf-8") as stream:
         cfg = json.load(stream, object_pairs_hook=pairs, parse_constant=invalid_constant)
-    object_fields(cfg, ("queries", "candidates"), ("runs", "warmup", "timeout_ms", "max_rows", "analyze"))
+    object_fields(cfg, ("candidates",), ("queries", "writes", "runs", "warmup", "timeout_ms", "max_rows", "analyze"))
+    cfg.setdefault("queries", [])
+    cfg.setdefault("writes", [])
     cfg.setdefault("runs", 7)
     cfg.setdefault("warmup", 2)
     cfg.setdefault("timeout_ms", 5000)
@@ -68,20 +90,21 @@ def load_config(path):
     integer(cfg["max_rows"], 1, 1000000)
     if type(cfg["analyze"]) is not bool:
         raise RehearsalError("analyze must be boolean")
-    for query in array(cfg["queries"], 1, 50):
-        object_fields(query, ("name", "sql"), ("params", "ordered"))
-        name(query["name"])
-        if not isinstance(query["sql"], str) or not query["sql"].strip():
-            raise RehearsalError("query sql must be nonempty")
-        query.setdefault("params", [])
-        query.setdefault("ordered", False)
-        if not isinstance(query["params"], list) or any(
-            type(p) not in (int, float, str, type(None)) or (type(p) is float and not math.isfinite(p)) for p in query["params"]
-        ):
-            raise RehearsalError("params must be an array of SQLite scalar values")
-        if type(query["ordered"]) is not bool:
-            raise RehearsalError("ordered must be boolean")
+    for query in array(cfg["queries"], 0, 50):
+        read_query(query)
     unique_names(cfg["queries"])
+    for write in array(cfg["writes"], 0, 16):
+        object_fields(write, ("name", "statements", "verify"))
+        name(write["name"])
+        for statement in array(write["statements"], 1, 1000):
+            object_fields(statement, ("sql",), ("params",))
+            sql_params(statement)
+        for query in array(write["verify"], 1, 20):
+            read_query(query)
+        unique_names(write["verify"])
+    unique_names(cfg["writes"])
+    if not cfg["queries"] and not cfg["writes"]:
+        raise RehearsalError("at least one read query or write workload is required")
     for candidate in array(cfg["candidates"], 1, 16):
         object_fields(candidate, ("name",), ("indexes", "drop_indexes"))
         name(candidate["name"])
