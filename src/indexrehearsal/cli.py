@@ -12,6 +12,8 @@ from .compare import compare_reports, exit_code, load_report
 from .compare_render import compare_html, compare_text
 from .engine import rehearse
 from .render import render_html, text
+from .rank import rank_report
+from .rank_render import rank_html, rank_text
 from .suggest import suggest, suggestion_config
 from .suggest_render import suggest_html, suggest_text
 
@@ -124,15 +126,43 @@ def suggest_main(argv):
         return 2
 
 
+def rank_main(argv):
+    parser = argparse.ArgumentParser(prog="indexrehearsal rank",
+                                     description="Выбор вариантов по сохранённым измерениям.")
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--max-extra-bytes", type=int, help="предел прироста занятого места, байты")
+    parser.add_argument("--max-read-slowdown-pct", type=float, help="предел худшего замедления медианы чтения, проценты")
+    parser.add_argument("--max-write-slowdown-pct", type=float, help="предел худшего замедления медианы записи, проценты")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--html", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.html and (args.html.exists() or args.html.is_symlink()):
+            raise RehearsalError("HTML-отчёт уже существует; выберите другой путь")
+        result = rank_report(load_report(args.report), max_extra_bytes=args.max_extra_bytes,
+                             max_read_slowdown_pct=args.max_read_slowdown_pct,
+                             max_write_slowdown_pct=args.max_write_slowdown_pct)
+        if args.html:
+            with args.html.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(rank_html(result))
+        print(json.dumps(result, ensure_ascii=True, indent=2, allow_nan=False) if args.format == "json" else rank_text(result))
+        return 0 if result["frontier"] else 1
+    except (RehearsalError, OSError, ValueError, OverflowError) as error:
+        print(f"indexrehearsal: {error}", file=sys.stderr)
+        return 2
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "rank":
+        return rank_main(argv[1:])
     if argv and argv[0] == "suggest":
         return suggest_main(argv[1:])
     if argv and argv[0] == "audit":
         return audit_main(argv[1:])
     if argv and argv[0] == "compare":
         return compare_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help")
+    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)
