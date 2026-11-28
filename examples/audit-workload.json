@@ -1,0 +1,35 @@
+{
+  "runs": 5,
+  "warmup": 1,
+  "queries": [
+    {
+      "name": "Последние события аккаунта",
+      "sql": "SELECT id, created_at FROM events WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT 20",
+      "params": [42],
+      "ordered": true
+    },
+    {
+      "name": "Количество событий аккаунта",
+      "sql": "SELECT count(*) FROM events WHERE account_id = ?",
+      "params": [42]
+    }
+  ],
+  "writes": [
+    {
+      "name": "Добавление события",
+      "statements": [
+        {
+          "sql": "INSERT INTO events VALUES (?, ?, ?, ?, ?)",
+          "params": [60001, 42, "purchase", 1700060001, "demo"]
+        }
+      ],
+      "verify": [
+        {
+          "name": "Новое событие",
+          "sql": "SELECT id, account_id, kind FROM events WHERE id = ?",
+          "params": [60001]
+        }
+      ]
+    }
+  ]
+}

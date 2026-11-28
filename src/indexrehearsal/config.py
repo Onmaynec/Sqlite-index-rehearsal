@@ -62,7 +62,7 @@ def read_query(query):
         raise RehearsalError("ordered must be boolean")
 
 
-def load_config(path):
+def load_config(path, *, require_candidates=True):
     def pairs(items):
         out = {}
         for k, v in items:
@@ -76,7 +76,10 @@ def load_config(path):
 
     with Path(path).open(encoding="utf-8") as stream:
         cfg = json.load(stream, object_pairs_hook=pairs, parse_constant=invalid_constant)
-    object_fields(cfg, ("candidates",), ("queries", "writes", "runs", "warmup", "timeout_ms", "max_rows", "analyze"))
+    fields = ("queries", "writes", "runs", "warmup", "timeout_ms", "max_rows", "analyze")
+    object_fields(cfg, ("candidates",) if require_candidates else (),
+                  fields if require_candidates else fields + ("candidates",))
+    cfg.setdefault("candidates", [])
     cfg.setdefault("queries", [])
     cfg.setdefault("writes", [])
     cfg.setdefault("runs", 7)
@@ -105,7 +108,7 @@ def load_config(path):
     unique_names(cfg["writes"])
     if not cfg["queries"] and not cfg["writes"]:
         raise RehearsalError("at least one read query or write workload is required")
-    for candidate in array(cfg["candidates"], 1, 16):
+    for candidate in array(cfg["candidates"], 1 if require_candidates else 0, 16):
         object_fields(candidate, ("name",), ("indexes", "drop_indexes"))
         name(candidate["name"])
         candidate.setdefault("indexes", [])
