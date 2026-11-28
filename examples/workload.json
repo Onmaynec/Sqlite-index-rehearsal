@@ -1,0 +1,15 @@
+{
+  "runs": 9,
+  "warmup": 2,
+  "queries": [
+    {"name": "Recent account events", "sql": "SELECT id, kind, created_at FROM events WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT 20", "params": [42], "ordered": true},
+    {"name": "Purchases by account", "sql": "SELECT count(*) FROM events WHERE account_id = ? AND kind = ?", "params": [42, "purchase"]}
+  ],
+  "candidates": [
+    {"name": "Single-column index", "indexes": [{"name": "idx_events_account", "table": "events", "columns": ["account_id"]}]},
+    {"name": "Composite index set", "indexes": [
+      {"name": "idx_events_account_time", "table": "events", "columns": ["account_id", "created_at"]},
+      {"name": "idx_events_account_kind", "table": "events", "columns": ["account_id", "kind"]}
+    ]}
+  ]
+}

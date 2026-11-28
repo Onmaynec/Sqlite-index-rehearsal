@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlite-index-rehearsal"
+version = "0.1.0"
+description = "Try SQLite indexes on a disposable copy before changing your database."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = []
+keywords = ["sqlite", "index", "benchmark", "sql", "performance"]
+classifiers = ["Development Status :: 3 - Alpha", "Environment :: Console", "Topic :: Database"]
+
+[project.scripts]
+indexrehearsal = "indexrehearsal.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

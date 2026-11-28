@@ -1,0 +1,99 @@
+import json
+import math
+from pathlib import Path
+
+
+class RehearsalError(Exception):
+    pass
+
+
+def object_fields(value, required, optional=()):
+    if not isinstance(value, dict):
+        raise RehearsalError("expected a JSON object")
+    keys = set(value)
+    if set(required) - keys or keys - set(required) - set(optional):
+        raise RehearsalError(f"invalid fields: expected {', '.join(required)}; optional {', '.join(optional)}")
+
+
+def name(value):
+    if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
+        raise RehearsalError("expected a nonempty name without control characters")
+    return value
+
+
+def integer(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise RehearsalError(f"expected an integer from {low} to {high}")
+    return value
+
+
+def array(value, low, high):
+    if not isinstance(value, list) or not low <= len(value) <= high:
+        raise RehearsalError(f"expected an array with {low} to {high} entries")
+    return value
+
+
+def unique_names(items, reserved=()):
+    seen = {s.casefold() for s in reserved}
+    for item in items:
+        key = name(item["name"]).casefold()
+        if key in seen:
+            raise RehearsalError(f"duplicate name: {item['name']}")
+        seen.add(key)
+
+
+def load_config(path):
+    def pairs(items):
+        out = {}
+        for k, v in items:
+            if k in out:
+                raise RehearsalError(f"duplicate JSON field: {k}")
+            out[k] = v
+        return out
+
+    def invalid_constant(value):
+        raise RehearsalError(f"invalid JSON value: {value}")
+
+    with Path(path).open(encoding="utf-8") as stream:
+        cfg = json.load(stream, object_pairs_hook=pairs, parse_constant=invalid_constant)
+    object_fields(cfg, ("queries", "candidates"), ("runs", "warmup", "timeout_ms", "max_rows", "analyze"))
+    cfg.setdefault("runs", 7)
+    cfg.setdefault("warmup", 2)
+    cfg.setdefault("timeout_ms", 5000)
+    cfg.setdefault("max_rows", 100000)
+    cfg.setdefault("analyze", True)
+    integer(cfg["runs"], 1, 100)
+    integer(cfg["warmup"], 0, 20)
+    integer(cfg["timeout_ms"], 1, 300000)
+    integer(cfg["max_rows"], 1, 1000000)
+    if type(cfg["analyze"]) is not bool:
+        raise RehearsalError("analyze must be boolean")
+    for query in array(cfg["queries"], 1, 50):
+        object_fields(query, ("name", "sql"), ("params", "ordered"))
+        name(query["name"])
+        if not isinstance(query["sql"], str) or not query["sql"].strip():
+            raise RehearsalError("query sql must be nonempty")
+        query.setdefault("params", [])
+        query.setdefault("ordered", False)
+        if not isinstance(query["params"], list) or any(
+            type(p) not in (int, float, str, type(None)) or (type(p) is float and not math.isfinite(p)) for p in query["params"]
+        ):
+            raise RehearsalError("params must be an array of SQLite scalar values")
+        if type(query["ordered"]) is not bool:
+            raise RehearsalError("ordered must be boolean")
+    unique_names(cfg["queries"])
+    for candidate in array(cfg["candidates"], 1, 16):
+        object_fields(candidate, ("name", "indexes"))
+        name(candidate["name"])
+        for index in array(candidate["indexes"], 1, 16):
+            object_fields(index, ("name", "table", "columns"))
+            name(index["name"])
+            name(index["table"])
+            columns = array(index["columns"], 1, 32)
+            for column in columns:
+                name(column)
+            if len({c.casefold() for c in columns}) != len(columns):
+                raise RehearsalError("duplicate index column")
+        unique_names(candidate["indexes"])
+    unique_names(cfg["candidates"], reserved=("baseline",))
+    return cfg

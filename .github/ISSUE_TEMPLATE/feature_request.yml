@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to indexrehearsal
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case
+      description: What database workload are you trying to investigate?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
