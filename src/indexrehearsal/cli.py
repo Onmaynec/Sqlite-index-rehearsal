@@ -32,6 +32,6 @@ def main(argv=None):
                 stream.write(render_html(report))
         print(json.dumps(report, ensure_ascii=True, indent=2) if args.format == "json" else text(report))
         return 0 if report["result_match"] else 1
-    except (RehearsalError, OSError, ValueError, sqlite3.Error, OverflowError) as error:
+    except (RehearsalError, OSError, ValueError, sqlite3.Error, sqlite3.Warning, OverflowError) as error:
         print(f"indexrehearsal: {error}", file=sys.stderr)
         return 2

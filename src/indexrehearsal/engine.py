@@ -225,7 +225,7 @@ def rehearse(source, cfg):
                 candidate_path = root / f"candidate-{i}.sqlite"
                 candidates.append(run_candidate(base, candidate_path, candidate, cfg))
                 candidate_path.unlink()
-            except (sqlite3.Error, RehearsalError, OverflowError) as error:
+            except (sqlite3.Error, sqlite3.Warning, RehearsalError, OverflowError) as error:
                 raise RehearsalError(f"{candidate['name']}: {error}") from error
         return {
             "schema_version": 1, "sqlite_version": sqlite3.sqlite_version,

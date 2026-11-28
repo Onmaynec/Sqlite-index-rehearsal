@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from indexrehearsal.cli import main
@@ -141,6 +142,13 @@ class RehearsalTests(unittest.TestCase):
                 self.assertEqual(self.cli()[0], 2)
                 self.assertEqual(self.db.read_bytes(), before)
 
+    def test_legacy_sqlite_warning(self):
+        with patch("indexrehearsal.engine.create_index", side_effect=sqlite3.Warning("one statement at a time")):
+            code, stdout, stderr = self.cli()
+        self.assertEqual(code, 2)
+        self.assertIn("one statement at a time", stderr)
+        self.assertEqual(stdout, "")
+
     def test_quoted_index_removal(self):
         with contextlib.closing(sqlite3.connect(self.db)) as conn:
             conn.execute('CREATE INDEX "odd "" index" ON events(account)')
@@ -187,7 +195,7 @@ class RehearsalTests(unittest.TestCase):
         self.assertTrue(self.run_lab()["result_match"])
 
     def test_write_queries_denied(self):
-        for sql in ("DELETE FROM events RETURNING id", "CREATE TABLE x(a)", "ATTACH DATABASE 'x.db' AS x", "PRAGMA writable_schema=ON", "SELECT load_extension('missing')"):
+        for sql in ("DELETE FROM events RETURNING id", "CREATE TABLE x(a)", "ATTACH DATABASE 'x.db' AS x", "PRAGMA writable_schema=ON", "SELECT load_extension('missing')", "SELECT 1; SELECT 2"):
             with self.subTest(sql=sql):
                 self.cfg["queries"] = [{"name": "denied", "sql": sql}]
                 self.assertEqual(self.cli()[0], 2)
