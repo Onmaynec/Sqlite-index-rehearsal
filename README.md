@@ -52,6 +52,15 @@ indexrehearsal app.sqlite generated.json --format json --html rehearsal.html > m
 
 [Справочник и ограничения подбора](docs/suggest.md) · [Пример отчёта](docs/example-suggest.html).
 
+## Проверка совместных наборов
+
+```sh
+indexrehearsal combine examples/combined-workload.json --candidate Аккаунт --candidate Покупки --candidate Время --max-indexes 3 --limit 4 --rehearsal-config combined.json
+indexrehearsal demo.sqlite combined.json --format json > measurements.json
+```
+
+Команда перебирает ограниченные сочетания ранее предложенных вариантов, устраняет дубли, отклоняет конфликты и выводит наборы, оставшиеся за пределами ограничения. Измерения выполняются только обычной репетицией на независимых копиях. [Справочник](docs/combine.md).
+
 ## Выбор по результатам измерений
 
 После репетиции нескольких вариантов можно отфильтровать слишком дорогие индексы, не запуская измерения заново:

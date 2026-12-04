@@ -1,0 +1,93 @@
+{
+  "runs": 3,
+  "warmup": 1,
+  "queries": [
+    {
+      "name": "Покупки по аккаунту",
+      "sql": "SELECT count(*) FROM events WHERE account_id = ? AND kind = 'purchase'",
+      "params": [
+        42
+      ]
+    }
+  ],
+  "writes": [
+    {
+      "name": "Вставка, изменение и удаление событий",
+      "statements": [
+        {
+          "sql": "WITH RECURSIVE n(id) AS (VALUES(60001) UNION ALL SELECT id + 1 FROM n WHERE id < 60200) INSERT INTO events SELECT id, id % 500 + 1, 'purchase', 1700000000 + id, 'new event' FROM n"
+        },
+        {
+          "sql": "UPDATE events SET account_id = ?, kind = 'view' WHERE id BETWEEN ? AND ?",
+          "params": [
+            42,
+            60001,
+            60100
+          ]
+        },
+        {
+          "sql": "DELETE FROM events WHERE id BETWEEN ? AND ?",
+          "params": [
+            1000,
+            1049
+          ]
+        }
+      ],
+      "verify": [
+        {
+          "name": "Количество событий",
+          "sql": "SELECT count(*) FROM events"
+        },
+        {
+          "name": "Новые события",
+          "sql": "SELECT id, account_id, kind, created_at, payload FROM events WHERE id >= 60001 ORDER BY id",
+          "ordered": true
+        },
+        {
+          "name": "Удалённые события",
+          "sql": "SELECT count(*) FROM events WHERE id BETWEEN 1000 AND 1049"
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "Аккаунт",
+      "indexes": [
+        {
+          "name": "idx_events_account",
+          "table": "events",
+          "columns": [
+            "account_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Покупки",
+      "indexes": [
+        {
+          "name": "idx_events_account_kind",
+          "table": "events",
+          "columns": [
+            "account_id",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Время",
+      "indexes": [
+        {
+          "name": "idx_events_account_time",
+          "table": "events",
+          "columns": [
+            "account_id",
+            "created_at"
+          ]
+        }
+      ]
+    }
+  ]
+}

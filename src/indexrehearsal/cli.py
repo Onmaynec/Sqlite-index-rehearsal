@@ -152,8 +152,40 @@ def rank_main(argv):
         return 2
 
 
+def combine_main(argv):
+    from .combine import combine, combine_text
+
+    parser = argparse.ArgumentParser(prog="indexrehearsal combine",
+                                     description="Подготовить независимые сочетания ранее предложенных индексов.")
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--candidate", action="append", required=True, help="имя варианта; повторить для каждого")
+    parser.add_argument("--max-indexes", type=int, default=8, help="предел числа изменяемых имён индексов (1–16)")
+    parser.add_argument("--max-members", type=int, default=3, help="предел числа объединяемых вариантов (2–4)")
+    parser.add_argument("--limit", type=int, default=16, help="предел числа подготовленных наборов (1–16)")
+    parser.add_argument("--rehearsal-config", type=Path, required=True, help="новый JSON для обычной репетиции")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(argv)
+    try:
+        if args.rehearsal_config.resolve() == args.config.resolve() or args.rehearsal_config.exists() or args.rehearsal_config.is_symlink():
+            raise RehearsalError("Выберите новый свободный путь для конфигурации")
+        cfg = load_config(args.config)
+        combined, report = combine(cfg, args.candidate, max_indexes=args.max_indexes,
+                                   max_members=args.max_members, limit=args.limit)
+        if combined["candidates"]:
+            with args.rehearsal_config.open("x", encoding="utf-8", newline="\n") as stream:
+                json.dump(combined, stream, ensure_ascii=True, indent=2, allow_nan=False)
+                stream.write("\n")
+        print(json.dumps(report, ensure_ascii=True, indent=2, allow_nan=False) if args.format == "json" else combine_text(report))
+        return 0 if combined["candidates"] else 1
+    except (RehearsalError, OSError, ValueError, OverflowError) as error:
+        print(f"indexrehearsal: {error}", file=sys.stderr)
+        return 2
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "combine":
+        return combine_main(argv[1:])
     if argv and argv[0] == "rank":
         return rank_main(argv[1:])
     if argv and argv[0] == "suggest":
@@ -162,7 +194,7 @@ def main(argv=None):
         return audit_main(argv[1:])
     if argv and argv[0] == "compare":
         return compare_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
+    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Наборы: indexrehearsal combine --help · Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)
