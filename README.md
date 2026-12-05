@@ -10,6 +10,8 @@ Index Rehearsal выполняет нагрузку на временной ко
 
 [Пример HTML-отчёта](docs/example.html)
 
+[Исследование: один составной индекс SQLite против двух](docs/benchmarks/sqlite-index-pair/README.md)
+
 ## Установка
 
 Скачайте `indexrehearsal.pyz` из [последнего релиза](https://github.com/Onmaynec/sqlite-index-rehearsal/releases/latest). Нужен Python 3.10 или новее. Сторонних зависимостей нет.

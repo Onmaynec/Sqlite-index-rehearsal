@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "command": "combine",
+  "selected_variants": [
+    "A",
+    "B"
+  ],
+  "settings": {
+    "max_indexes": 2,
+    "max_members": 3,
+    "limit": 1
+  },
+  "counts": {
+    "included": 1,
+    "conflict": 0,
+    "duplicate": 0,
+    "index_limit": 0,
+    "variant_limit": 0
+  },
+  "outside_member_limit": 0,
+  "combinations": [
+    {
+      "members": [
+        "A",
+        "B"
+      ],
+      "index_count": 2,
+      "status": "included",
+      "candidate": "\u0421\u043e\u0432\u043c\u0435\u0441\u0442\u043d\u044b\u0439 \u043d\u0430\u0431\u043e\u0440 01"
+    }
+  ],
+  "measured": false
+}

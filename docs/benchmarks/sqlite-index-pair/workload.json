@@ -1,0 +1,100 @@
+{
+  "runs": 31,
+  "warmup": 5,
+  "analyze": true,
+  "queries": [
+    {
+      "name": "recent-0",
+      "sql": "SELECT id, stamp FROM events WHERE account=? ORDER BY stamp DESC LIMIT 20",
+      "params": [
+        0
+      ],
+      "ordered": true
+    },
+    {
+      "name": "count-0",
+      "sql": "SELECT count(*) FROM events WHERE account=? AND kind=1",
+      "params": [
+        0
+      ]
+    },
+    {
+      "name": "recent-42",
+      "sql": "SELECT id, stamp FROM events WHERE account=? ORDER BY stamp DESC LIMIT 20",
+      "params": [
+        42
+      ],
+      "ordered": true
+    },
+    {
+      "name": "count-42",
+      "sql": "SELECT count(*) FROM events WHERE account=? AND kind=1",
+      "params": [
+        42
+      ]
+    }
+  ],
+  "writes": [
+    {
+      "name": "insert-3000",
+      "statements": [
+        {
+          "sql": "INSERT INTO events(account,kind,stamp,payload) SELECT account,kind,stamp+120000,payload FROM events WHERE id BETWEEN 1 AND 3000 ORDER BY id"
+        }
+      ],
+      "verify": [
+        {
+          "name": "row-count",
+          "sql": "SELECT count(*) FROM events"
+        },
+        {
+          "name": "new-rows",
+          "sql": "SELECT id,account,kind,stamp,payload FROM events WHERE id>120000 ORDER BY id",
+          "ordered": true
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "A",
+      "indexes": [
+        {
+          "name": "idx_a",
+          "table": "events",
+          "columns": [
+            "account",
+            "stamp"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "B",
+      "indexes": [
+        {
+          "name": "idx_b",
+          "table": "events",
+          "columns": [
+            "account",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "C",
+      "indexes": [
+        {
+          "name": "idx_c",
+          "table": "events",
+          "columns": [
+            "account",
+            "kind",
+            "stamp"
+          ]
+        }
+      ]
+    }
+  ]
+}
