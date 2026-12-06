@@ -1,0 +1,579 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index Rehearsal — конкурентная нагрузка 1",
+  "description": "Структурная схема. Согласованность счётчиков, измерений и результатов проверяется генератором.",
+  "type": "object",
+  "properties": {
+    "report_type": {
+      "const": "concurrency"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "concurrency_method_version": {
+      "const": 1
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "sqlite_version": {
+      "type": "string"
+    },
+    "database": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "workload_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "python": {
+          "type": "string"
+        },
+        "system": {
+          "type": "string"
+        },
+        "release": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "python",
+        "system",
+        "release",
+        "machine"
+      ],
+      "additionalProperties": false
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "readers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "writers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "operations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "journal": {
+          "enum": [
+            "DELETE",
+            "WAL"
+          ]
+        },
+        "synchronous": {
+          "enum": [
+            "NORMAL",
+            "FULL"
+          ]
+        },
+        "busy_timeout_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wal_autocheckpoint": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300000
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "analyze": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "readers",
+        "writers",
+        "operations",
+        "rounds",
+        "journal",
+        "synchronous",
+        "busy_timeout_ms",
+        "wal_autocheckpoint",
+        "timeout_ms",
+        "max_rows",
+        "analyze"
+      ],
+      "additionalProperties": false
+    },
+    "scenarios": {
+      "type": "object",
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "read",
+        "write"
+      ],
+      "additionalProperties": false
+    },
+    "preparation": {
+      "type": "object",
+      "properties": {
+        "copy_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "logical_copy_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "methods": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "copy_ms",
+        "logical_copy_bytes",
+        "methods"
+      ],
+      "additionalProperties": false
+    },
+    "complete": {
+      "const": true
+    },
+    "result_match": {
+      "type": "boolean"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/candidate"
+      },
+      "minItems": 1,
+      "maxItems": 16
+    }
+  },
+  "required": [
+    "report_type",
+    "schema_version",
+    "concurrency_method_version",
+    "tool_version",
+    "sqlite_version",
+    "database",
+    "source_sha256",
+    "workload_sha256",
+    "environment",
+    "settings",
+    "scenarios",
+    "preparation",
+    "complete",
+    "result_match",
+    "candidates"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "stats": {
+      "type": "object",
+      "properties": {
+        "attempted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "busy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "operations_per_second": {
+          "type": "number",
+          "minimum": 0
+        },
+        "median_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p95_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p99_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "attempted",
+        "ok",
+        "busy",
+        "timeout",
+        "error",
+        "operations_per_second",
+        "median_ms",
+        "p95_ms",
+        "p99_ms"
+      ],
+      "additionalProperties": false
+    },
+    "operation": {
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "busy",
+            "timeout",
+            "error"
+          ]
+        },
+        "ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario",
+        "status",
+        "ms"
+      ],
+      "additionalProperties": false
+    },
+    "worker": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "worker": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operation"
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "kind",
+        "worker",
+        "operations"
+      ],
+      "additionalProperties": false
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "elapsed_ms": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "workers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/worker"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "$ref": "#/$defs/stats"
+            },
+            "write": {
+              "$ref": "#/$defs/stats"
+            }
+          },
+          "required": [
+            "read",
+            "write"
+          ],
+          "additionalProperties": false
+        },
+        "wal_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checkpoint": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "busy": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "log_frames": {
+                  "type": "integer",
+                  "minimum": -1
+                },
+                "checkpointed_frames": {
+                  "type": "integer",
+                  "minimum": -1
+                },
+                "ms": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "busy",
+                "log_frames",
+                "checkpointed_frames",
+                "ms"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "elapsed_ms",
+        "workers",
+        "summary",
+        "wal_bytes",
+        "checkpoint"
+      ],
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "baseline_rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "candidate_rows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "baseline_stable": {
+          "type": "boolean"
+        },
+        "candidate_stable": {
+          "type": "boolean"
+        },
+        "baseline_error": {
+          "enum": [
+            null,
+            "busy",
+            "timeout",
+            "error"
+          ]
+        },
+        "candidate_error": {
+          "enum": [
+            null,
+            "busy",
+            "timeout",
+            "error"
+          ]
+        },
+        "match": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "group",
+        "name",
+        "baseline_rows",
+        "candidate_rows",
+        "baseline_stable",
+        "candidate_stable",
+        "baseline_error",
+        "candidate_error",
+        "match"
+      ],
+      "additionalProperties": false
+    },
+    "round": {
+      "type": "object",
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "order": {
+          "enum": [
+            "baseline_first",
+            "candidate_first"
+          ]
+        },
+        "baseline": {
+          "$ref": "#/$defs/run"
+        },
+        "candidate": {
+          "$ref": "#/$defs/run"
+        },
+        "all_operations_succeeded": {
+          "type": "boolean"
+        },
+        "changes_match": {
+          "type": "boolean"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/check"
+          },
+          "minItems": 1
+        },
+        "stable_across_rounds": {
+          "type": "boolean"
+        },
+        "result_match": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "round",
+        "order",
+        "baseline",
+        "candidate",
+        "all_operations_succeeded",
+        "changes_match",
+        "checks",
+        "stable_across_rounds",
+        "result_match"
+      ],
+      "additionalProperties": false
+    },
+    "candidate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0
+        },
+        "rounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/round"
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "result_match": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "warnings",
+        "rounds",
+        "result_match"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

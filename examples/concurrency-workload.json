@@ -1,0 +1,40 @@
+{
+  "queries": [
+    {
+      "name": "последние события аккаунта",
+      "sql": "SELECT id, kind, created_at FROM events WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT 20",
+      "params": [12],
+      "ordered": true
+    }
+  ],
+  "writes": [
+    {
+      "name": "увеличение времени событий",
+      "statements": [
+        {
+          "sql": "UPDATE events SET created_at = created_at + 1 WHERE account_id = ?",
+          "params": [12]
+        }
+      ],
+      "verify": [
+        {
+          "name": "итоговое состояние аккаунта",
+          "sql": "SELECT id, kind, created_at FROM events WHERE account_id = ? ORDER BY id",
+          "params": [12],
+          "ordered": true
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "индекс аккаунта и времени",
+      "indexes": [
+        {"name": "idx_events_account_time", "table": "events", "columns": ["account_id", "created_at"]}
+      ]
+    }
+  ],
+  "timeout_ms": 10000,
+  "max_rows": 100000,
+  "analyze": true
+}

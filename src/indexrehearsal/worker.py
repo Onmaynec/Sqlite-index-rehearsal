@@ -96,11 +96,17 @@ def worker_main():
         checkpoint = Path(request["checkpoint"]) if request["checkpoint"] else None
         def export(report):
             return redact(report) if request["redact_metadata"] else report
-        report = rehearse(Path(request["source"]), request["cfg"],
-                          result_key=bytes.fromhex(request["key"]) if request["key"] else None,
-                          temp_dir=request["root"], max_temp_mib=request["max_temp_mib"],
-                          min_free_mib=request["min_free_mib"], continue_on_error=request["continue_on_error"],
-                          checkpoint=(lambda report: atomic_json(checkpoint, export(report))) if checkpoint else None)
+        if request.get("concurrency") is not None:
+            from .concurrency import run_concurrency
+            report = run_concurrency(Path(request["source"]), request["cfg"], request["concurrency"],
+                                     temp_dir=request["root"], max_temp_mib=request["max_temp_mib"],
+                                     min_free_mib=request["min_free_mib"])
+        else:
+            report = rehearse(Path(request["source"]), request["cfg"],
+                              result_key=bytes.fromhex(request["key"]) if request["key"] else None,
+                              temp_dir=request["root"], max_temp_mib=request["max_temp_mib"],
+                              min_free_mib=request["min_free_mib"], continue_on_error=request["continue_on_error"],
+                              checkpoint=(lambda report: atomic_json(checkpoint, export(report))) if checkpoint else None)
         print(json.dumps(export(report), ensure_ascii=True, allow_nan=False))
         return 0
     except Exception as error:
@@ -110,7 +116,9 @@ def worker_main():
 
 def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None,
                min_free_mib=0, max_memory_mib=None, overall_timeout_ms=None,
-               continue_on_error=False, checkpoint=None, redact_metadata=False, progress=None):
+               continue_on_error=False, checkpoint=None, redact_metadata=False, progress=None, concurrency=None):
+    if concurrency is not None and (result_key is not None or checkpoint or redact_metadata or progress or continue_on_error):
+        raise RehearsalError("Несовместимые параметры конкурентной репетиции")
     if result_key is not None and len(result_key) != 32:
         raise RehearsalError("result key must contain exactly 32 random bytes")
     if max_memory_mib is not None and sys.platform == "win32":
@@ -127,7 +135,7 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                    "max_temp_mib": max_temp_mib, "min_free_mib": min_free_mib,
                    "max_memory_mib": max_memory_mib, "continue_on_error": continue_on_error,
                    "checkpoint": str(root / "checkpoint.json") if checkpoint or progress else None,
-                   "redact_metadata": redact_metadata}
+                   "redact_metadata": redact_metadata, "concurrency": concurrency}
         # A zipapp must launch itself; an installed package launches as a module.
         program = Path(sys.argv[0])
         command = [sys.executable, str(program.resolve())] if program.suffix == ".pyz" else [sys.executable, "-m", "indexrehearsal"]

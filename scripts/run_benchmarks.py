@@ -10,6 +10,7 @@ from pathlib import Path
 from indexrehearsal import __version__
 from indexrehearsal.audit import audit
 from indexrehearsal.config import validate_config
+from indexrehearsal.concurrency import run_concurrency
 from indexrehearsal.engine import rehearse
 from indexrehearsal.report_validation import validate_report
 
@@ -87,6 +88,25 @@ def run(output, rows=5000, runs=7):
                     if len(item[side]["samples_ms"]) != runs:
                         raise RuntimeError(f"Missing samples: {name}")
         save(output / f"{name}.report.json", report)
+        results[name] = {"candidates": len(report["candidates"]), "result_match": True}
+    # Same logical workload; each mode is a separate competitive experiment,
+    # never mixed into sequential compare/rank or constrained by absolute timing.
+    concurrent = validate_config({
+        "queries": [query("lookup", "SELECT id,payload FROM events WHERE category=? ORDER BY id", [4])],
+        "writes": [{"name": "increment", "statements": [{"sql": "UPDATE events SET state=state+1 WHERE category=4"}],
+                    "verify": [query("state", "SELECT id,state FROM events ORDER BY id")]}],
+        "candidates": [{"name": "covering", "indexes": [index("ix_category_payload", ["category", "payload"])]}],
+        "timeout_ms": 10000,
+    })
+    save(output / "concurrency.workload.json", concurrent)
+    for journal, synchronous in (("DELETE", "FULL"), ("WAL", "NORMAL")):
+        name = f"concurrency-{journal.lower()}-{synchronous.lower()}"
+        report = run_concurrency(db, concurrent, {"journal": journal, "synchronous": synchronous,
+                                                 "readers": 2, "writers": 2, "operations": 4,
+                                                 "rounds": 2, "busy_timeout_ms": 5000})
+        if not report["result_match"]:
+            raise RuntimeError(f"Concurrent result mismatch: {name}")
+        save(output / f"{name}.concurrency.json", report)
         results[name] = {"candidates": len(report["candidates"]), "result_match": True}
     audit_report = audit(db)
     if not audit_report["recommendations"]:

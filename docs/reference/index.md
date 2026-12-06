@@ -5,6 +5,7 @@
 - [CLI и диагностика](cli.md)
 - [Сборка и доставка](release.md)
 - [Методика измерений](../measurement.md)
+- [Конкурентная нагрузка и WAL](../concurrency.md)
 - [Аудит](../audit.md), [советник](../suggest.md), [импорт профиля](../profile.md)
 - [Комбинации](../combine.md), [сравнение](../compare.md), [ранжирование](../rank.md)
 
@@ -16,7 +17,8 @@
 |---|---|
 | Нагрузка (включая нагрузки без кандидатов для аудита/советника) | [workload.schema.json](workload.schema.json) |
 | Отредактированный профиль SELECT | [profile.schema.json](profile.schema.json) |
-| Сохранённый отчёт репетиции версии 1 | [report.schema.json](report.schema.json) |
+| Сохранённый отчёт последовательной репетиции версии 1 | [report.schema.json](report.schema.json) |
+| Конкурентный отчёт версии 1 | [concurrency.schema.json](concurrency.schema.json) |
 
 JSON Schema не проверяет SQL, уникальность имён без учёта регистра, согласованность статусов и статистики, наличие обязательных полей для защищённых отпечатков и семантику ограничений SQLite. Авторитетная проверка — `validate` и реальная репетиция. Для JSONL каждая строка профиля должна соответствовать элементу `queries` JSON-профиля.
 
