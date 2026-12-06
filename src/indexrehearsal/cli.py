@@ -98,7 +98,10 @@ def suggest_main(argv):
     parser.add_argument("workload", type=Path)
     parser.add_argument("--limit", type=int, default=8, help="число предложений (1–16)")
     parser.add_argument("--probe-limit", type=int, default=32, help="число пробных индексов (1–64)")
-    parser.add_argument("--max-key-columns", type=int, choices=(1, 2), default=2)
+    parser.add_argument("--max-key-columns", type=int, choices=(1, 2, 3, 4), default=2)
+    parser.add_argument("--generation-limit", type=int, default=2048, help="бюджет генерации ключей (1–4096)")
+    parser.add_argument("--sample-rows", type=int, default=256, help="строк на таблицу для оценки разнообразия (0–4096)")
+    parser.add_argument("--partial-indexes", action="store_true", help="пробовать частичные индексы с явными литералами; отчёт может содержать значения")
     parser.add_argument("--rehearsal-config", type=Path, help="экспорт вариантов для репетиции")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--html", type=Path)
@@ -114,8 +117,11 @@ def suggest_main(argv):
                 raise RehearsalError(f"Выберите новый свободный путь для отчёта или конфигурации: {path}")
             reserved.add(path.resolve())
         workload = load_config(args.workload, require_candidates=False)
+        if args.partial_indexes:
+            print("Предупреждение: частичные индексы могут содержать литералы из SQL.", file=sys.stderr)
         report = suggest(args.database, workload, limit=args.limit, probe_limit=args.probe_limit,
-                         max_key_columns=args.max_key_columns)
+                         max_key_columns=args.max_key_columns, generation_limit=args.generation_limit,
+                         sample_rows=args.sample_rows, partial_indexes=args.partial_indexes)
         if args.rehearsal_config:
             print("Warning: exported configuration contains SQL and schema metadata; review before sharing.", file=sys.stderr)
             config = suggestion_config(report, workload)
@@ -126,11 +132,44 @@ def suggest_main(argv):
             with args.html.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(suggest_html(report))
         print(json.dumps(report, ensure_ascii=True, indent=2, allow_nan=False) if args.format == "json" else suggest_text(report))
-        return 0
+        return 2 if report["failed_probes"] else 0
     except (RehearsalError, OSError, ValueError, sqlite3.Error, sqlite3.Warning, OverflowError) as error:
         print(f"indexrehearsal: {error}", file=sys.stderr)
         return 2
 
+
+
+def profile_main(argv):
+    from .profile import import_profile
+    import os
+
+    parser = argparse.ArgumentParser(prog="indexrehearsal import-profile",
+                                     description="Импорт отредактированного профиля SELECT без выполнения запросов.")
+    parser.add_argument("database", type=Path)
+    parser.add_argument("profile", type=Path)
+    parser.add_argument("--workload", type=Path, required=True, help="новый JSON-файл нагрузки")
+    parser.add_argument("--input-format", choices=("json", "jsonl"), default="json")
+    parser.add_argument("--limit", type=int, default=50, help="максимум уникальных запросов (1–50)")
+    parser.add_argument("--timeout-ms", type=int, default=5000)
+    args = parser.parse_args(argv)
+    try:
+        source = args.database.resolve()
+        reserved = {Path(str(source) + suffix) for suffix in ("", "-wal", "-shm", "-journal")}
+        reserved.add(args.profile.resolve())
+        if args.workload.exists() or args.workload.is_symlink() or args.workload.resolve() in reserved:
+            raise RehearsalError("Выберите новый свободный путь для нагрузки")
+        config, summary = import_profile(args.database, args.profile, input_format=args.input_format,
+                                         limit=args.limit, timeout_ms=args.timeout_ms)
+        fd = os.open(args.workload, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(config, file, ensure_ascii=True, indent=2, allow_nan=False)
+            file.write("\n")
+        print("Предупреждение: файл нагрузки содержит исходные SQL и параметры. Проверьте его перед передачей.", file=sys.stderr)
+        print(json.dumps(summary, ensure_ascii=True, indent=2, allow_nan=False))
+        return 0
+    except (RehearsalError, OSError, ValueError, sqlite3.Error, sqlite3.Warning, OverflowError) as error:
+        print(f"indexrehearsal: {error}", file=sys.stderr)
+        return 2
 
 def rank_main(argv):
     parser = argparse.ArgumentParser(prog="indexrehearsal rank",
@@ -195,6 +234,8 @@ def main(argv=None):
     if argv and argv[0] == "__worker":
         from .worker import worker_main
         return worker_main()
+    if argv and argv[0] == "import-profile":
+        return profile_main(argv[1:])
     if argv and argv[0] == "combine":
         return combine_main(argv[1:])
     if argv and argv[0] == "rank":
@@ -205,7 +246,7 @@ def main(argv=None):
         return audit_main(argv[1:])
     if argv and argv[0] == "compare":
         return compare_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Наборы: indexrehearsal combine --help · Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
+    parser = argparse.ArgumentParser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Наборы: indexrehearsal combine --help · Импорт: indexrehearsal import-profile --help · Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)

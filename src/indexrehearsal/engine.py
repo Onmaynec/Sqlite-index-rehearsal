@@ -136,7 +136,7 @@ def create_index(conn, spec):
     table = conn.execute("SELECT name FROM main.sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE", (spec["table"],)).fetchone()
     if not table or table[0] not in ordinary_tables(conn):
         raise RehearsalError(f"unsupported or missing table: {spec['table']}")
-    columns = {row[1] for row in conn.execute("PRAGMA main.table_xinfo(" + ident(table[0]) + ")") if row[6] == 0}
+    columns = {row[1] for row in conn.execute("PRAGMA main.table_xinfo(" + ident(table[0]) + ")") if row[6] in (0, 2, 3)}
     keys = spec["keys"] if "keys" in spec else [{"column": column} for column in spec["columns"]]
     with strict_ddl(conn) as normalize:
         chosen = []

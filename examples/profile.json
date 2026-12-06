@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "queries": [
+    {"sql": "SELECT id FROM events WHERE account_id = ?", "params": [42], "count": 1200},
+    {"sql": "SELECT id FROM events WHERE account_id = ?", "params": [42], "count": 150},
+    {"sql": "SELECT id FROM events WHERE account_id = ? AND kind = 'purchase' ORDER BY created_at DESC, id DESC LIMIT 20", "params": [42], "count": 300, "ordered": true},
+    {"sql": "SELECT id FROM events WHERE lower(payload) = ?", "params": ["demo event 123"], "count": 20}
+  ]
+}

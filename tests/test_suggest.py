@@ -158,11 +158,13 @@ class SuggestTests(unittest.TestCase):
         self.assertEqual(r["status"]["covered"], 1)
         self.assertFalse(r["suggestions"])
 
-    def test_generated_column_not_suggested(self):
-        self.sql("CREATE TABLE derived(a INTEGER, b INTEGER GENERATED ALWAYS AS (a+1) STORED)")
+    def test_generated_column_suggested(self):
+        self.sql("CREATE TABLE derived(a INTEGER, b INTEGER GENERATED ALWAYS AS (a+1) STORED); INSERT INTO derived(a) VALUES (1),(2)")
         self.raw["queries"] = [{"name": "generated", "sql": "SELECT b FROM derived WHERE b=2"}]
         r = self.report()
-        self.assertEqual(r["available"], 0)
+        self.assertEqual(r["available"], 1)
+        self.assertEqual(self.keys(r), [("b",)])
+        self.assertTrue(rehearse(self.db, suggestion_config(r, self.workload()))["result_match"])
 
     def test_virtual_and_shadow_tables_excluded(self):
         try:
@@ -183,7 +185,7 @@ class SuggestTests(unittest.TestCase):
         self.assertIn("непроверенной", suggest_text(r))
         single = self.report(probe_limit=1, max_key_columns=1)
         self.assertEqual(single["available"], 8)
-        for flags in (("--limit", "0"), ("--probe-limit", "65"), ("--max-key-columns", "3")):
+        for flags in (("--limit", "0"), ("--probe-limit", "65"), ("--max-key-columns", "5")):
             if flags[0] == "--max-key-columns":
                 with self.assertRaises(SystemExit):
                     self.cli(*flags)
