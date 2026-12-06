@@ -144,10 +144,8 @@ class RehearsalTests(unittest.TestCase):
 
     def test_legacy_sqlite_warning(self):
         with patch("indexrehearsal.engine.create_index", side_effect=sqlite3.Warning("one statement at a time")):
-            code, stdout, stderr = self.cli()
-        self.assertEqual(code, 2)
-        self.assertIn("one statement at a time", stderr)
-        self.assertEqual(stdout, "")
+            with self.assertRaisesRegex(RehearsalError, "one statement at a time"):
+                rehearse(self.db, self.write())
 
     def test_quoted_index_removal(self):
         with contextlib.closing(sqlite3.connect(self.db)) as conn:

@@ -53,8 +53,16 @@ def sql_params(statement):
         raise RehearsalError("params must be an array of SQLite scalar values")
 
 
+def validate_weight(item):
+    if "weight" in item:
+        value = item["weight"]
+        if type(value) not in (int, float) or not 0 < value <= 1_000_000 or value < 0.000001:
+            raise RehearsalError("weight must be a finite number between 0.000001 and 1000000")
+
+
 def read_query(query):
-    object_fields(query, ("name", "sql"), ("params", "ordered"))
+    object_fields(query, ("name", "sql"), ("params", "ordered", "weight"))
+    validate_weight(query)
     name(query["name"])
     sql_params(query)
     query.setdefault("ordered", False)
@@ -141,7 +149,7 @@ def load_config(path, *, require_candidates=True):
 
     with Path(path).open(encoding="utf-8") as stream:
         cfg = json.load(stream, object_pairs_hook=pairs, parse_constant=invalid_constant)
-    fields = ("queries", "writes", "runs", "warmup", "timeout_ms", "max_rows", "analyze")
+    fields = ("queries", "writes", "runs", "warmup", "timeout_ms", "max_rows", "analyze", "read_mode")
     object_fields(cfg, ("candidates",) if require_candidates else (),
                   fields if require_candidates else fields + ("candidates",))
     cfg.setdefault("candidates", [])
@@ -152,6 +160,9 @@ def load_config(path, *, require_candidates=True):
     cfg.setdefault("timeout_ms", 5000)
     cfg.setdefault("max_rows", 100000)
     cfg.setdefault("analyze", True)
+    cfg.setdefault("read_mode", "warm")
+    if cfg["read_mode"] not in ("warm", "cold"):
+        raise RehearsalError("read_mode must be warm or cold")
     integer(cfg["runs"], 1, 100)
     integer(cfg["warmup"], 0, 20)
     integer(cfg["timeout_ms"], 1, 300000)
@@ -162,7 +173,8 @@ def load_config(path, *, require_candidates=True):
         read_query(query)
     unique_names(cfg["queries"])
     for write in array(cfg["writes"], 0, 16):
-        object_fields(write, ("name", "statements", "verify"))
+        object_fields(write, ("name", "statements", "verify"), ("weight",))
+        validate_weight(write)
         name(write["name"])
         for statement in array(write["statements"], 1, 1000):
             object_fields(statement, ("sql",), ("params",))

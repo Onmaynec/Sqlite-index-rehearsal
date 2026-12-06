@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import RehearsalError, validate_index
+from .resources import CURRENT, check_disk, preparation
 
 
 def ident(value):
@@ -57,6 +58,11 @@ def snapshot(source, dest, timeout_ms):
 
     with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
         with closing(sqlite3.connect(dest)) as copy:
+            context = CURRENT.get()
+            if context is not None:
+                size = original.execute("PRAGMA page_count").fetchone()[0] * original.execute("PRAGMA page_size").fetchone()[0]
+                check_disk(context["root"], max_temp_mib=context["max_temp_mib"],
+                           min_free_mib=context["min_free_mib"], additional=size)
             original.backup(copy, pages=256, progress=progress, sleep=0.02)
             progress(0, 0, 0)
 
@@ -231,12 +237,32 @@ def plan(conn, query, cfg):
         return [{"id": row[0], "parent": row[1], "detail": row[3]} for row in conn.execute("EXPLAIN QUERY PLAN " + query["sql"], query["params"])]
 
 
+def median_interval(samples):
+    """Distribution-free two-sided >=95% order-statistic interval, or None."""
+    ordered = sorted(samples)
+    n = len(ordered)
+    k = 0
+    for i in range(1, (n + 1) // 2 + 1):
+        if 2 * sum(math.comb(n, j) for j in range(i)) / (2 ** n) <= 0.05:
+            k = i
+        else:
+            break
+    return [ordered[k - 1], ordered[n - k]] if k else None
+
+
+def paired_interval(baseline, candidate):
+    ratios = [b / a for a, b in zip(baseline, candidate) if a > 0]
+    return median_interval(ratios) if len(ratios) == len(baseline) and all(math.isfinite(x) for x in ratios) else None
+
+
 def stats(samples):
     ordered = sorted(samples)
     return {
         "median_ms": statistics.median(samples),
         "p95_ms": ordered[math.ceil(len(ordered) * 0.95) - 1],
         "min_ms": min(samples),
+        "p99_ms": ordered[math.ceil(len(ordered) * 0.99) - 1],
+        "median_ci95_ms": median_interval(samples),
         "samples_ms": samples,
     }
 
@@ -244,7 +270,7 @@ def stats(samples):
 def run_write_sample(template, workload, cfg):
     with tempfile.TemporaryDirectory(dir=template.parent, prefix="write-") as temp:
         target = Path(temp) / "sample.sqlite"
-        snapshot(template, target, max(30000, cfg["timeout_ms"]))
+        preparation(template, target, max(30000, cfg["timeout_ms"]), backup=snapshot)
         with closing(sqlite3.connect(target, isolation_level=None, cached_statements=0)) as conn:
             configure(conn)
             if conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0].lower() != "delete":
@@ -338,6 +364,8 @@ def compare_writes(baseline, candidate, workload, cfg, result_key=None):
     a, b = map(stats, samples)
     return {
         "name": workload["name"],
+        **({"weight": workload["weight"]} if "weight" in workload else {}),
+        "paired_ratio_ci95": paired_interval(*samples),
         "statement_count": len(workload["statements"]),
         "baseline": a, "candidate": b,
         "slowdown": b["median_ms"] / a["median_ms"] if a["median_ms"] else None,
@@ -362,7 +390,7 @@ def compare_writes(baseline, candidate, workload, cfg, result_key=None):
 
 
 def run_candidate(baseline, candidate_path, candidate, cfg, result_key=None):
-    snapshot(baseline, candidate_path, max(30000, cfg["timeout_ms"]))
+    preparation(baseline, candidate_path, max(30000, cfg["timeout_ms"]), backup=snapshot)
     with closing(sqlite3.connect(baseline)) as original, closing(sqlite3.connect(candidate_path)) as trial:
         configure(original)
         configure(trial)
@@ -385,19 +413,38 @@ def run_candidate(baseline, candidate_path, candidate, cfg, result_key=None):
             before = verify_result(original, query, cfg)
             after = verify_result(trial, query, cfg)
             baseline_plan, trial_plan = plan(original, query, cfg), plan(trial, query, cfg)
-            for i in range(cfg["warmup"]):
-                for conn in (original, trial) if i % 2 == 0 else (trial, original):
-                    measure(conn, query, cfg)
             samples = [[], []]
-            for i in range(cfg["runs"]):
+            stable = [True, True]
+            connections = (original, trial)
+            paths = (baseline, candidate_path)
+            references = (before, after)
+            prep_ms = 0.0
+            for i in range(cfg["warmup"] + cfg["runs"]):
                 for j in (0, 1) if i % 2 == 0 else (1, 0):
-                    samples[j].append(measure((original, trial)[j], query, cfg))
+                    conn = connections[j]
+                    if cfg.get("read_mode", "warm") == "cold":
+                        started = time.perf_counter_ns()
+                        with closing(sqlite3.connect(paths[j], cached_statements=0)) as fresh:
+                            configure(fresh)
+                            lock_reads(fresh)
+                            prep_ms += (time.perf_counter_ns() - started) / 1_000_000
+                            elapsed = measure(fresh, query, cfg)
+                    else:
+                        elapsed = measure(conn, query, cfg)
+                    # Independent execution: verification is never part of timed samples.
+                    stable[j] &= verify_result(conn, query, cfg) == references[j]
+                    if i >= cfg["warmup"]:
+                        samples[j].append(elapsed)
             a, b = map(stats, samples)
             queries.append({
                 "name": query["name"], "rows": before[1], "candidate_rows": after[1],
-                "ordered": query["ordered"], "result_match": before == after,
+                **({"weight": query["weight"]} if "weight" in query else {}),
+                "ordered": query["ordered"], "result_match": before == after and all(stable),
+                "baseline_stable": stable[0], "candidate_stable": stable[1],
                 **fingerprint_fields(result_key, before, after),
                 "baseline": a, "candidate": b,
+                "paired_ratio_ci95": paired_interval(*samples),
+                "connection_prep_ms": prep_ms,
                 "speedup": a["median_ms"] / b["median_ms"] if b["median_ms"] else None,
                 "baseline_plan": baseline_plan, "candidate_plan": trial_plan,
             })
@@ -430,40 +477,90 @@ def workload_sha256(cfg):
     return hashlib.sha256(raw.encode("ascii")).hexdigest()
 
 
-def rehearse(source, cfg, *, result_key=None):
+def rehearse(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None,
+             min_free_mib=0, continue_on_error=False, checkpoint=None):
     if result_key is not None and (not isinstance(result_key, bytes) or len(result_key) != 32):
         raise RehearsalError("result key must contain exactly 32 random bytes")
     source = Path(source)
     if not source.is_file():
         raise RehearsalError(f"database not found: {source}")
-    with tempfile.TemporaryDirectory(prefix="indexrehearsal-") as temp:
+    with tempfile.TemporaryDirectory(prefix="indexrehearsal-", dir=temp_dir) as temp:
         root = Path(temp)
-        base = root / "baseline.sqlite"
-        snapshot(source, base, max(30000, cfg["timeout_ms"]))
-        source_sha256 = file_sha256(base)
-        with closing(sqlite3.connect(base)) as conn:
-            configure(conn)
-            if cfg["analyze"]:
-                with deadline(conn, max(30000, cfg["timeout_ms"])):
-                    conn.execute("ANALYZE")
-                    conn.commit()
-        candidates = []
-        for i, candidate in enumerate(cfg["candidates"]):
-            try:
-                candidate_path = root / f"candidate-{i}.sqlite"
-                candidates.append(run_candidate(base, candidate_path, candidate, cfg, result_key))
-                candidate_path.unlink()
-            except (sqlite3.Error, sqlite3.Warning, RehearsalError, OverflowError) as error:
+        accounting = {"root": root, "max_temp_mib": max_temp_mib, "min_free_mib": min_free_mib,
+                      "copy_ms": 0.0, "logical_copy_bytes": 0, "methods": {}}
+        token = CURRENT.set(accounting)
+        try:
+            return _rehearse(source, cfg, root, accounting, result_key, continue_on_error, checkpoint)
+        finally:
+            CURRENT.reset(token)
+
+
+def _rehearse(source, cfg, root, accounting, result_key, continue_on_error, checkpoint):
+    base = root / "baseline.sqlite"
+    preparation(source, base, max(30000, cfg["timeout_ms"]), backup=snapshot, live=True)
+    source_sha256 = file_sha256(base)
+    with closing(sqlite3.connect(base)) as conn:
+        configure(conn)
+        if cfg["analyze"]:
+            with deadline(conn, max(30000, cfg["timeout_ms"])):
+                conn.execute("ANALYZE")
+                conn.commit()
+        base_size = page_usage(conn)["allocated_bytes"]
+    copy_count = 1 + len(cfg["candidates"]) * (1 + 2 * len(cfg.get("writes", [])) *
+                                                 (1 + cfg["warmup"] + cfg["runs"]))
+    report = {
+        "schema_version": 1, "sqlite_version": sqlite3.sqlite_version,
+        "tool_version": __version__, "measurement_version": 2,
+        "source_sha256": source_sha256, "workload_sha256": workload_sha256(cfg),
+        **({"result_key_id": hmac.new(result_key, b"indexrehearsal/key-id/v1", hashlib.sha256).hexdigest()}
+           if result_key is not None else {}),
+        "environment": {"python": platform.python_version(), "system": platform.system(),
+                        "release": platform.release(), "machine": platform.machine()},
+        "database": source.name, "settings": {**{k: cfg[k] for k in ("runs", "warmup", "timeout_ms", "max_rows", "analyze")},
+                                               "read_mode": cfg.get("read_mode", "warm")},
+        "candidates": [], "candidate_statuses": [{"name": c["name"], "status": "pending"} for c in cfg["candidates"]],
+        "complete": False, "result_match": False,
+        "preparation": {"estimated_logical_copy_bytes": copy_count * base_size},
+        "warnings": ["p99 is a nearest-rank estimate; fewer than 100 samples give very limited tail resolution."] if cfg["runs"] < 100 else [],
+    }
+
+    def publish():
+        report["complete"] = all(s["status"] == "completed" for s in report["candidate_statuses"])
+        report["result_match"] = report["complete"] and all(q["result_match"] for c in report["candidates"] for q in c["queries"] + c["writes"])
+        report["preparation"].update({k: accounting[k] for k in ("copy_ms", "logical_copy_bytes", "methods")})
+        if checkpoint:
+            checkpoint(report)
+
+    publish()
+    for i, candidate in enumerate(cfg["candidates"]):
+        candidate_path = root / f"candidate-{i}.sqlite"
+        status = report["candidate_statuses"][i]
+        status["status"] = "running"
+        publish()
+        try:
+            # Catalog preflight avoids copying a known-invalid variant.
+            with closing(sqlite3.connect(base)) as conn:
+                existing = {row[0].lower(): row for row in conn.execute("SELECT name, type, sql FROM main.sqlite_schema")}
+                tables = {name.lower() for name in ordinary_tables(conn)}
+                for index_name in candidate.get("drop_indexes", []):
+                    row = existing.get(index_name.lower())
+                    if not row or row[1] != "index" or row[2] is None:
+                        raise RehearsalError(f"index to remove does not exist or is reserved: {index_name}")
+                    if re.match(r"CREATE\s+UNIQUE\s+INDEX", row[2], re.IGNORECASE):
+                        report["warnings"].append(f"UNIQUE index removal in {candidate['name']}: {index_name}; integrity semantics may change.")
+                    del existing[index_name.lower()]
+                for spec in candidate["indexes"]:
+                    if spec["name"].lower() in existing or spec["table"].lower() not in tables:
+                        raise RehearsalError(f"index name conflict or unsupported table: {spec['name']}")
+            report["candidates"].append(run_candidate(base, candidate_path, candidate, cfg, result_key))
+            status["status"] = "completed"
+        except (sqlite3.Error, sqlite3.Warning, RehearsalError, OverflowError, OSError) as error:
+            status.update(status="timeout" if "timed out" in str(error).lower() else "failed", error=str(error))
+            publish()
+            if not continue_on_error:
                 raise RehearsalError(f"{candidate['name']}: {error}") from error
-        return {
-            "schema_version": 1, "sqlite_version": sqlite3.sqlite_version,
-            "tool_version": __version__, "measurement_version": 1,
-            "source_sha256": source_sha256, "workload_sha256": workload_sha256(cfg),
-            **({"result_key_id": hmac.new(result_key, b"indexrehearsal/key-id/v1", hashlib.sha256).hexdigest()}
-               if result_key is not None else {}),
-            "environment": {"python": platform.python_version(), "system": platform.system(),
-                            "release": platform.release(), "machine": platform.machine()},
-            "database": source.name, "settings": {k: cfg[k] for k in ("runs", "warmup", "timeout_ms", "max_rows", "analyze")},
-            "candidates": candidates,
-            "result_match": all(q["result_match"] for c in candidates for q in c["queries"] + c["writes"]),
-        }
+        finally:
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                Path(str(candidate_path) + suffix).unlink(missing_ok=True)
+        publish()
+    return report

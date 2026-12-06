@@ -2,7 +2,7 @@
 import math
 import statistics
 
-from .config import RehearsalError, name, unique_names, validate_index
+from .config import RehearsalError, name, unique_names, validate_index, validate_weight
 
 
 def fail(message):
@@ -78,6 +78,9 @@ def validate_stats(times, runs):
         fail("p95_ms меньше median_ms")
     if "min_ms" in times and number(times["min_ms"], "min_ms") > median:
         fail("min_ms больше median_ms")
+    if "p99_ms" in times and number(times["p99_ms"], "p99_ms") < upper:
+        fail("p99_ms меньше p95_ms")
+    validate_interval(times.get("median_ci95_ms"), "median_ci95_ms")
     if "samples_ms" in times:
         samples = times["samples_ms"]
         if not isinstance(samples, list) or len(samples) != runs:
@@ -87,13 +90,25 @@ def validate_stats(times, runs):
         ordered = sorted(samples)
         # Match the engine's nearest-rank definition and median calculation.
         expected = {"min_ms": ordered[0], "median_ms": statistics.median(samples),
-                    "p95_ms": ordered[math.ceil(runs * 0.95) - 1]}
+                    "p95_ms": ordered[math.ceil(runs * 0.95) - 1],
+                    "p99_ms": ordered[math.ceil(runs * 0.99) - 1]}
         for key, value in expected.items():
             if key in times and times[key] != value:
                 fail(f"{key} не согласуется с samples_ms")
 
 
+def validate_interval(value, label):
+    if value is not None:
+        if not isinstance(value, list) or len(value) != 2:
+            fail(f"{label}: ожидается интервал")
+        if number(value[0], label) > number(value[1], label):
+            fail(f"{label}: нижняя граница больше верхней")
+
+
 def validate_check(item, keyed):
+    for key in ("baseline_stable", "candidate_stable"):
+        if key in item:
+            flag(item[key], key)
     flag(item.get("result_match"), "result_match")
     for key in ("rows", "candidate_rows"):
         if key in item:
@@ -113,7 +128,7 @@ def validate_check(item, keyed):
 
 
 def verified_check(item):
-    if not item["result_match"]:
+    if not item["result_match"] or not all(item.get(k, True) for k in ("baseline_stable", "candidate_stable")):
         return False
     if "rows" in item and "candidate_rows" in item and item["rows"] != item["candidate_rows"]:
         return False
@@ -199,8 +214,21 @@ def validate_report(report):
     if "measurement_version" in report and type(report["measurement_version"]) is not int:
         fail("некорректная версия методики")
     candidates = named(report.get("candidates"), "candidates")
-    if not candidates:
+    if "complete" in report:
+        complete = flag(report["complete"], "complete")
+        statuses = named(report.get("candidate_statuses"), "candidate_statuses")
+        if not statuses or any(s.get("status") not in ("pending", "running", "completed", "failed", "timeout") for s in statuses.values()):
+            fail("некорректные статусы вариантов")
+        completed = {n for n, s in statuses.items() if s["status"] == "completed"}
+        if completed != set(candidates) or complete != (completed == set(statuses)):
+            fail("статусы не согласуются с вариантами")
+        if not complete and report.get("result_match") is not False:
+            fail("неполный отчёт не может пройти проверку")
+    elif not candidates:
         fail("отчёт не содержит вариантов")
+    if settings.get("read_mode", "warm") not in ("warm", "cold"):
+        fail("неизвестный режим чтения")
+    weights = {}
     for candidate in candidates.values():
         if "indexes" not in candidate:
             fail("отсутствует список индексов")
@@ -235,6 +263,13 @@ def validate_report(report):
             group = named(candidate.get(kind, []), kind)
             items.extend(group.values())
             for item in group.values():
+                validate_weight(item)
+                key = (kind, item["name"])
+                weight = item.get("weight", 1)
+                if key in weights and weights[key] != weight:
+                    fail("веса сценариев различаются между вариантами")
+                weights[key] = weight
+                validate_interval(item.get("paired_ratio_ci95"), "paired_ratio_ci95")
                 if kind == "queries":
                     validate_check(item, keyed)
                 else:

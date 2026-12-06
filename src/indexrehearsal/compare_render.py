@@ -28,6 +28,10 @@ def compare_text(result):
         f"Пороги: {result['threshold_pct']:g}% и {result['threshold_ms']:g} мс",
         f"{verdict(result)}; общих измерений: {len(result['items'])}; превышений порога: {result['threshold_exceeded_count']}",
     ]
+    for key in ("relative", "p95", "p99"):
+        limit = result.get(key + "_threshold_pct")
+        if limit is not None:
+            lines.append(f"Порог {key}: {limit:g}%")
     for warning in result["warnings"]:
         lines.append(f"  {'Ограничение' if warning['blocking'] else 'Примечание'}: {warning['message']}")
     if not result["checks_match"]:
@@ -42,6 +46,10 @@ def compare_text(result):
         lines.append(f"  Медиана базы: {ms(item['baseline_before_ms'])} → {ms(item['baseline_after_ms'])}")
         lines.append(f"  p95 варианта: {ms(item['p95_before_ms'])} → {ms(item['p95_after_ms'])}")
         lines.append(f"  Время варианта / базы: {relative(item['relative_before'])} → {relative(item['relative_after'])} ({signed(item['relative_change_pct'])})")
+        if item.get("p99_before_ms") is not None and item.get("p99_after_ms") is not None:
+            lines.append(f"  p99 варианта: {ms(item['p99_before_ms'])} → {ms(item['p99_after_ms'])}")
+        if item.get("regression_metrics"):
+            lines.append("  Превышены: " + ", ".join(item["regression_metrics"]))
         lines.append("  Межзапусковая проверка: " + CROSS_RESULT_LABELS[item["cross_result_status"]])
         if item.get("baseline_plan_changed") or item.get("candidate_plan_changed"):
             lines.append("  План запроса изменился.")

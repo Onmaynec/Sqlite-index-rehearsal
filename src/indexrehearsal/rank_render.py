@@ -4,7 +4,7 @@ from .render import e
 
 STATUS = {"frontier": "На границе Парето", "dominated": "Есть более выгодный вариант", "excluded": "Исключён"}
 METRIC_LABELS = {"median": "Медиана", "p95": "p95"}
-NOTE = ("Отношения времени усреднены с равным весом каждого сценария, без учёта частоты вызовов. "
+NOTE = ("Отношения времени усреднены с весами сценариев (по умолчанию 1). "
         "Граница Парето строится по средним отношениям медиан чтения и записи и изменению занятого места. "
         "p95 и худшие изменения показаны отдельно; различия могут быть следствием шума измерений.")
 
@@ -74,7 +74,7 @@ def rank_text(report):
                 values = " · ".join(f"{METRIC_LABELS[metric]} {ms(row[metric]['baseline_ms'])} → "
                                     f"{ms(row[metric]['candidate_ms'])} мс ({pct(row[metric]['change_pct'])})"
                                     for metric in METRICS)
-                lines.append(f"    {plain(row['name'])}: {values}")
+                lines.append(f"    {plain(row['name'])} (вес {row['weight']}): {values}")
     lines.extend(("", NOTE))
     return "\n".join(lines)
 

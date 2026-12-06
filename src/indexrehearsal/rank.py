@@ -22,7 +22,8 @@ def measured_ratio(new, old):
 def summarize(items, kind, expected):
     rows = []
     for item in sorted(items, key=lambda item: item["name"]):
-        row = {"name": item["name"], "result_match": verified(item, kind)}
+        row = {"name": item["name"], "result_match": verified(item, kind), "weight": item.get("weight", 1),
+               "paired_ratio_ci95": item.get("paired_ratio_ci95")}
         for metric in METRICS:
             key = metric + "_ms"
             before, after = item["baseline"][key], item["candidate"][key]
@@ -37,7 +38,7 @@ def summarize(items, kind, expected):
         if rows and not missing and known:
             worst = max(rows, key=lambda row: row[metric]["ratio"])
             largest = worst[metric]["ratio"]
-            mean = largest * (math.fsum(row[metric]["ratio"] / largest for row in rows) / len(rows))
+            mean = largest * (math.fsum(row["weight"] * (row[metric]["ratio"] / largest) for row in rows) / math.fsum(row["weight"] for row in rows))
             summary[metric] = {"mean_ratio": mean, "mean_change_pct": (mean - 1) * 100,
                                "worst_name": worst["name"], "worst_ratio": worst[metric]["ratio"],
                                "worst_change_pct": worst[metric]["change_pct"]}
@@ -59,8 +60,13 @@ def dominates(left, right):
     return all(a <= b for a, b in zip(left, right)) and any(a < b for a, b in zip(left, right))
 
 
-def rank_report(report, *, max_extra_bytes=None, max_read_slowdown_pct=None, max_write_slowdown_pct=None):
+def rank_report(report, *, max_extra_bytes=None, max_read_slowdown_pct=None, max_write_slowdown_pct=None, noise_pct=5.0):
     validate_report(report)
+    if report.get("complete") is False:
+        raise RehearsalError("cannot rank an incomplete rehearsal; use completed results for diagnosis only")
+    number(noise_pct, "noise_pct")
+    if noise_pct > 100:
+        raise RehearsalError("noise_pct must not exceed 100")
     if max_extra_bytes is not None and type(max_extra_bytes) is not int:
         raise RehearsalError("max_extra_bytes: ожидается целое число")
     limits = {"queries": max_read_slowdown_pct, "writes": max_write_slowdown_pct}
@@ -121,7 +127,37 @@ def rank_report(report, *, max_extra_bytes=None, max_read_slowdown_pct=None, max
         variant["status"] = ("excluded" if variant["reasons"] else
                              "dominated" if variant["dominated_by"] else "frontier")
     frontier = [v["name"] for v in variants if v["status"] == "frontier"]
+    # Preserve the historical candidate-only frontier, provide an explicit
+    # no-change alternative and a noise-aware recommendation separately.
+    baseline_vector = tuple(1.0 for kind in GROUPS if coverage[kind]) + (0,)
+    baseline_eligible = max_extra_bytes is None or max_extra_bytes >= 0
+    recommendations = []
+    tol = noise_pct / 100
+    for v in variants:
+        if v["name"] not in vectors:
+            v["baseline_relation"] = "excluded"
+            continue
+        vector = vectors[v["name"]]
+        v["baseline_relation"] = ("dominated_by_baseline" if dominates(baseline_vector, vector) else
+                                  "dominates_baseline" if dominates(vector, baseline_vector) else "tradeoff_or_equal")
+        gains = [value < 1 - tol for value in vector[:-1]]
+        # Do not recommend a timing-only gain if all available paired intervals
+        # for that group include no change. Historical reports have no intervals.
+        clear = []
+        for kind, gain in zip((k for k in GROUPS if coverage[k]), gains):
+            rows = v[kind]["items"]
+            intervals = [r["paired_ratio_ci95"] for r in rows]
+            clear.append(gain and (report.get("measurement_version", 1) < 2 or
+                                   any(ci is not None and ci[1] < 1 for ci in intervals)))
+        if v["name"] in frontier and (any(clear) or vector[-1] < 0):
+            recommendations.append(v["name"])
+    baseline_preferred = baseline_eligible and not recommendations
+    if baseline_preferred:
+        warnings.append("Нет убедительного преимущества перед вариантом без изменений; сохраните текущие индексы.")
     return {
+        "baseline_comparison": {"name": "baseline", "eligible": baseline_eligible,
+                                "noise_pct": noise_pct, "preferred": baseline_preferred,
+                                "recommended_candidates": recommendations},
         "schema_version": 1, "report_type": "rank", "database": report["database"],
         "sqlite_version": report["sqlite_version"], "source_tool_version": report.get("tool_version"),
         "source_result_match": report["result_match"],

@@ -16,7 +16,7 @@
 
 - `source_sha256`: SHA-256 файла согласованного снимка перед ANALYZE. Включает физические страницы и заголовок. Это строгий отпечаток файла снимка, а не доказательство логического равенства базы; даже эквивалентный снимок может отличаться байтами.
 - `workload_sha256`: SHA-256 канонического JSON с нормализованными queries и writes, включая SQL, параметры и имена. Порядок сценариев и команд учитывается.
-- `measurement_version`: версия методики, сейчас 1.
+- `measurement_version`: версия методики, сейчас 2 (до 0.10.0 — 1).
 - `environment`: версия Python, система, версия ядра/ОС и архитектура.
 - `tool_version`: версия Index Rehearsal.
 
@@ -73,3 +73,5 @@ indexrehearsal compare before.json after.json --format json --html comparison.ht
 JSON сравнения имеет отдельную `comparison_schema_version: 1`, поля gate_status, comparable, gate_enabled, checks_match, items, storage, differences, warnings и пороги. Значения gate_status: passed, failed, incomparable. HTML и текст показывают ограничения и фактические измерения. HTML-файл создаётся только по новому пути, без перезаписи старых отчётов.
 
 Команда `compare` зарезервирована; для базы с именем файла compare укажите путь `./compare` (или полный путь).
+
+С 0.10.0 дополнительные опциональные пороги: `--relative-threshold-pct`, `--p95-threshold-pct`, `--p99-threshold-pct`. Хвостовые пороги также требуют абсолютного прироста `--threshold-ms`; относительный порог применяется к изменению отношения кандидат/база. Отсутствие запрошенной метрики и неполные отчёты блокируют gate даже с `--allow-incomparable`. См. [методику](measurement.md).

@@ -90,17 +90,25 @@ def item_comparison(candidate, kind, name, old, new, threshold_pct, threshold_ms
     return result
 
 
-def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_incomparable=False):
+def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_incomparable=False, *, relative_threshold_pct=None, p95_threshold_pct=None, p99_threshold_pct=None):
     validate_report(before)
     validate_report(after)
     number(threshold_pct, "threshold_pct")
     number(threshold_ms, "threshold_ms")
+    tails = {"p95": p95_threshold_pct, "p99": p99_threshold_pct}
+    for key, limit in {**tails, "relative": relative_threshold_pct}.items():
+        if limit is not None:
+            number(limit, key + "_threshold_pct")
     warnings = []
     differences = []
+    required_metrics_missing = False
 
     def warn(code, message, blocking=True):
         warnings.append({"code": code, "message": message, "blocking": blocking})
 
+    incomplete = before.get("complete") is False or after.get("complete") is False
+    if incomplete:
+        warn("incomplete", "Неполный эксперимент нельзя использовать для регрессионной проверки.")
     for key, code, message in (
         ("source_sha256", "source", "Снимки исходной базы"),
         ("workload_sha256", "workload", "Нагрузки"),
@@ -156,6 +164,26 @@ def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_i
                                         "status": "added" if name in newer else "removed"})
                     continue
                 item = item_comparison(cname, kind, name, older[name], newer[name], threshold_pct, threshold_ms)
+                item["regression_metrics"] = ["median"] if item["threshold_exceeded"] else []
+                if relative_threshold_pct is not None:
+                    value = item["relative_change_pct"]
+                    if value is None:
+                        required_metrics_missing = True
+                    elif value > 0 and value >= relative_threshold_pct:
+                        item["regression_metrics"].append("relative")
+                for metric, limit in tails.items():
+                    key = metric + "_ms"
+                    old_value = older[name]["candidate"].get(key)
+                    new_value = newer[name]["candidate"].get(key)
+                    if metric == "p99":
+                        item.update(p99_before_ms=old_value, p99_after_ms=new_value)
+                    if limit is None:
+                        continue
+                    if old_value is None or new_value is None or old_value == 0:
+                        required_metrics_missing = True
+                    elif new_value > old_value and new_value - old_value >= threshold_ms and new_value - old_value >= old_value * (limit / 100):
+                        item["regression_metrics"].append(metric)
+                item["threshold_exceeded"] = bool(item["regression_metrics"])
                 state = cross_result(older[name], newer[name], kind, keyed) if same_inputs else "unknown"
                 item["cross_result_status"] = state
                 if state == "mismatch":
@@ -168,14 +196,16 @@ def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_i
         warn("no_overlap", "Нет общих измерений для сравнения.")
     if same_inputs and any(item["cross_result_status"] in ("unknown", "counts_only") for item in items):
         warn("cross_results_partial", "Полное совпадение содержимого между запусками не установлено; доступны только сохранённые проверки и счётчики.", False)
+    if required_metrics_missing:
+        warn("required_metric_missing", "Запрошенная метрика отсутствует или не определена.")
     comparable = not any(w["blocking"] for w in warnings)
-    gate_enabled = bool(items) and (comparable or allow_incomparable)
+    gate_enabled = bool(items) and not incomplete and not required_metrics_missing and (comparable or allow_incomparable)
     checks_match = before["result_match"] and after["result_match"] and all(
         verified(item, kind) for report in (before, after) for candidate in report["candidates"]
         for kind in ("queries", "writes") for item in candidate.get(kind, [])
     ) and all(item["result_match"] for item in items)
     regression_count = sum(item["threshold_exceeded"] for item in items)
-    status = ("failed" if not checks_match or (gate_enabled and regression_count) else
+    status = ("incomparable" if incomplete or required_metrics_missing else "failed" if not checks_match or (gate_enabled and regression_count) else
               "incomparable" if not gate_enabled else "passed")
     return {
         "comparison_schema_version": 1,
@@ -184,6 +214,7 @@ def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_i
         "after": {"database": after["database"], "sqlite_version": after["sqlite_version"],
                   "tool_version": after.get("tool_version")},
         "threshold_pct": threshold_pct, "threshold_ms": threshold_ms,
+        "relative_threshold_pct": relative_threshold_pct, "p95_threshold_pct": p95_threshold_pct, "p99_threshold_pct": p99_threshold_pct,
         "comparable": comparable, "gate_enabled": gate_enabled, "allow_incomparable": allow_incomparable,
         "checks_match": checks_match, "gate_status": status,
         "threshold_exceeded_count": regression_count, "items": items,

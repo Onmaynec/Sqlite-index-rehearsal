@@ -10,7 +10,6 @@ from .audit import audit, rehearsal_config
 from .audit_render import audit_html, audit_text
 from .compare import compare_reports, exit_code, load_report
 from .compare_render import compare_html, compare_text
-from .engine import rehearse
 from .render import render_html, text
 from .rank import rank_report
 from .rank_render import rank_html, rank_text
@@ -24,6 +23,9 @@ def compare_main(argv):
     parser.add_argument("after", type=Path)
     parser.add_argument("--threshold-pct", type=float, default=10.0, help="порог роста медианы, проценты")
     parser.add_argument("--threshold-ms", type=float, default=0.1, help="абсолютный порог роста, миллисекунды")
+    parser.add_argument("--relative-threshold-pct", type=float, help="порог роста нормализованного отношения")
+    parser.add_argument("--p95-threshold-pct", type=float, help="порог роста p95")
+    parser.add_argument("--p99-threshold-pct", type=float, help="порог роста p99")
     parser.add_argument("--allow-incomparable", action="store_true", help="разрешить проверку при различиях метаданных")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--html", type=Path)
@@ -32,7 +34,9 @@ def compare_main(argv):
         if args.html and (args.html.exists() or args.html.is_symlink()):
             raise RehearsalError("HTML-отчёт уже существует; выберите другой путь")
         result = compare_reports(load_report(args.before), load_report(args.after),
-                                 args.threshold_pct, args.threshold_ms, args.allow_incomparable)
+                                 args.threshold_pct, args.threshold_ms, args.allow_incomparable,
+                                 relative_threshold_pct=args.relative_threshold_pct, p95_threshold_pct=args.p95_threshold_pct,
+                                 p99_threshold_pct=args.p99_threshold_pct)
         if args.html:
             with args.html.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(compare_html(result))
@@ -72,6 +76,7 @@ def audit_main(argv):
         integer(timeout, 1, 300000)
         report = audit(args.database, workload, sizes=args.sizes, timeout_ms=timeout)
         if args.rehearsal_config:
+            print("Warning: exported configuration contains SQL and schema metadata; review before sharing.", file=sys.stderr)
             config = rehearsal_config(report, workload)
             with args.rehearsal_config.open("x", encoding="utf-8", newline="\n") as stream:
                 json.dump(config, stream, ensure_ascii=True, indent=2, allow_nan=False)
@@ -112,6 +117,7 @@ def suggest_main(argv):
         report = suggest(args.database, workload, limit=args.limit, probe_limit=args.probe_limit,
                          max_key_columns=args.max_key_columns)
         if args.rehearsal_config:
+            print("Warning: exported configuration contains SQL and schema metadata; review before sharing.", file=sys.stderr)
             config = suggestion_config(report, workload)
             with args.rehearsal_config.open("x", encoding="utf-8", newline="\n") as stream:
                 json.dump(config, stream, ensure_ascii=True, indent=2, allow_nan=False)
@@ -130,6 +136,7 @@ def rank_main(argv):
     parser = argparse.ArgumentParser(prog="indexrehearsal rank",
                                      description="Выбор вариантов по сохранённым измерениям.")
     parser.add_argument("report", type=Path)
+    parser.add_argument("--noise-pct", type=float, default=5.0, help="зона шума для сравнения с baseline")
     parser.add_argument("--max-extra-bytes", type=int, help="предел прироста занятого места, байты")
     parser.add_argument("--max-read-slowdown-pct", type=float, help="предел худшего замедления медианы чтения, проценты")
     parser.add_argument("--max-write-slowdown-pct", type=float, help="предел худшего замедления медианы записи, проценты")
@@ -141,7 +148,7 @@ def rank_main(argv):
             raise RehearsalError("HTML-отчёт уже существует; выберите другой путь")
         result = rank_report(load_report(args.report), max_extra_bytes=args.max_extra_bytes,
                              max_read_slowdown_pct=args.max_read_slowdown_pct,
-                             max_write_slowdown_pct=args.max_write_slowdown_pct)
+                             max_write_slowdown_pct=args.max_write_slowdown_pct, noise_pct=args.noise_pct)
         if args.html:
             with args.html.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(rank_html(result))
@@ -172,6 +179,7 @@ def combine_main(argv):
         combined, report = combine(cfg, args.candidate, max_indexes=args.max_indexes,
                                    max_members=args.max_members, limit=args.limit)
         if combined["candidates"]:
+            print("Warning: exported configuration contains SQL and schema metadata; review before sharing.", file=sys.stderr)
             with args.rehearsal_config.open("x", encoding="utf-8", newline="\n") as stream:
                 json.dump(combined, stream, ensure_ascii=True, indent=2, allow_nan=False)
                 stream.write("\n")
@@ -184,6 +192,9 @@ def combine_main(argv):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "__worker":
+        from .worker import worker_main
+        return worker_main()
     if argv and argv[0] == "combine":
         return combine_main(argv[1:])
     if argv and argv[0] == "rank":
@@ -199,27 +210,48 @@ def main(argv=None):
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)
     parser.add_argument("--result-key-file", type=Path, help="файл с 32 случайными байтами для защищённых отпечатков результатов")
+    parser.add_argument("--overall-timeout-ms", type=int, help="общий жёсткий таймаут процесса")
+    parser.add_argument("--max-temp-mib", type=int, help="лимит логического размера временных файлов")
+    parser.add_argument("--min-free-mib", type=int, default=0, help="резерв свободного места")
+    parser.add_argument("--max-memory-mib", type=int, help="лимит адресного пространства (Unix)")
+    parser.add_argument("--temp-dir", type=Path, help="каталог для приватных временных копий")
+    parser.add_argument("--continue-on-error", action="store_true", help="сохранять успешные варианты при ошибках")
+    parser.add_argument("--checkpoint", type=Path, help="новый JSON-файл контрольной точки")
+    parser.add_argument("--redact-metadata", action="store_true", help="скрыть имена, SQL-планы и идентификаторы входных данных")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--html", type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.html:
-            if args.html.exists() or args.html.is_symlink():
-                raise RehearsalError("HTML report already exists; choose a new path")
-            source = args.database.resolve()
-            if args.html.resolve() in {Path(str(source) + suffix) for suffix in ("", "-wal", "-shm", "-journal")}:
-                raise RehearsalError("HTML report cannot use a database or sidecar path")
+        source = args.database.resolve()
+        reserved = {Path(str(source) + suffix) for suffix in ("", "-wal", "-shm", "-journal")}
+        reserved.add(args.config.resolve())
+        if args.result_key_file:
+            reserved.add(args.result_key_file.resolve())
+        for path in (args.html, args.checkpoint):
+            if path is not None:
+                if path.exists() or path.is_symlink() or path.resolve() in reserved:
+                    raise RehearsalError("Choose a new report/checkpoint path, not an input or sidecar")
+                reserved.add(path.resolve())
+        for value in (args.overall_timeout_ms, args.max_temp_mib, args.max_memory_mib):
+            if value is not None:
+                integer(value, 1, 2_147_483_647)
+        integer(args.min_free_mib, 0, 2_147_483_647)
         cfg = load_config(args.config)
         result_key = None
         if args.result_key_file:
             with args.result_key_file.open("rb") as stream:
                 result_key = stream.read(33)
-        report = rehearse(args.database, cfg, result_key=result_key)
+        from .worker import supervised
+        report = supervised(args.database, cfg, result_key=result_key, temp_dir=args.temp_dir,
+                            max_temp_mib=args.max_temp_mib, min_free_mib=args.min_free_mib,
+                            max_memory_mib=args.max_memory_mib, overall_timeout_ms=args.overall_timeout_ms,
+                            continue_on_error=args.continue_on_error, checkpoint=args.checkpoint,
+                            redact_metadata=args.redact_metadata)
         if args.html:
             with args.html.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(render_html(report))
         print(json.dumps(report, ensure_ascii=True, indent=2) if args.format == "json" else text(report))
-        return 0 if report["result_match"] else 1
+        return 2 if not report["complete"] else 0 if report["result_match"] else 1
     except (RehearsalError, OSError, ValueError, sqlite3.Error, sqlite3.Warning, OverflowError) as error:
         print(f"indexrehearsal: {error}", file=sys.stderr)
         return 2
