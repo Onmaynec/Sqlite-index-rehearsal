@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index Rehearsal workload",
+  "description": "Structural schema; CLI validates additional cross-field and SQL semantics.",
+  "type": "object",
+  "properties": {
+    "runs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "warmup": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300000
+    },
+    "max_rows": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "analyze": {
+      "type": "boolean"
+    },
+    "read_mode": {
+      "enum": [
+        "warm",
+        "cold"
+      ]
+    },
+    "queries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/query"
+      },
+      "minItems": 0,
+      "maxItems": 50
+    },
+    "writes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/write"
+      },
+      "minItems": 0,
+      "maxItems": 16
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/candidate"
+      },
+      "minItems": 0,
+      "maxItems": 16
+    }
+  },
+  "required": [],
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "queries"
+      ],
+      "properties": {
+        "queries": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "writes"
+      ],
+      "properties": {
+        "writes": {
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "statement": {
+      "type": "object",
+      "properties": {
+        "sql": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "additionalProperties": false
+    },
+    "query": {
+      "type": "object",
+      "properties": {
+        "sql": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "minItems": 0
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "name",
+        "sql"
+      ],
+      "additionalProperties": false
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "order": {
+          "enum": [
+            "ASC",
+            "DESC"
+          ]
+        },
+        "collation": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "column"
+          ]
+        },
+        {
+          "required": [
+            "expression"
+          ]
+        }
+      ]
+    },
+    "index": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "table": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "name",
+        "table"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "columns"
+          ]
+        },
+        {
+          "required": [
+            "keys"
+          ]
+        }
+      ]
+    },
+    "candidate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "indexes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/index"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        },
+        "drop_indexes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "indexes"
+          ],
+          "properties": {
+            "indexes": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "drop_indexes"
+          ],
+          "properties": {
+            "drop_indexes": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "write": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "statements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/statement"
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "verify": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/query"
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "name",
+        "statements",
+        "verify"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

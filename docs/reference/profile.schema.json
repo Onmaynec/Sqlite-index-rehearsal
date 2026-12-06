@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index Rehearsal profile",
+  "description": "Structural schema; CLI validates additional cross-field and SQL semantics.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "queries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "null"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 128
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000000
+          },
+          "ordered": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 10000
+    }
+  },
+  "required": [
+    "schema_version",
+    "queries"
+  ],
+  "additionalProperties": false
+}

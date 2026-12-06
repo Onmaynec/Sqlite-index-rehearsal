@@ -1,20 +1,23 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sqlite-index-rehearsal"
-version = "0.11.0"
+dynamic = ["version"]
 description = "Проверка индексов SQLite на временной копии базы данных."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 dependencies = []
 keywords = ["sqlite", "index", "benchmark", "sql", "performance"]
-classifiers = ["Development Status :: 3 - Alpha", "Environment :: Console", "Topic :: Database"]
+classifiers = ["Development Status :: 5 - Production/Stable", "Environment :: Console", "Topic :: Database"]
 
 [project.scripts]
 indexrehearsal = "indexrehearsal.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "indexrehearsal.__version__"}

@@ -2,7 +2,7 @@ import json
 import math
 from pathlib import Path
 
-from .report_validation import (flag, invalid_constant, named, number, unique_pairs,
+from .report_validation import (invalid_constant, named, number, unique_pairs,
                                 validate_report, verified)
 
 

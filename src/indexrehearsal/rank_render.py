@@ -1,3 +1,4 @@
+from .html_report import attrs, document
 from .rank import GROUPS, LABELS, METRICS
 from .render import e
 
@@ -93,7 +94,7 @@ def rank_html(report):
             for metric in METRICS:
                 summary = group[metric]
                 overview_cells.append(f"<td>{pct(summary['mean_change_pct'] if summary else None)}</td>")
-        overview.append(f"<tr><th scope='row'>{e(variant['name'])}</th><td class='{variant['status']}'>"
+        overview.append(f"<tr {attrs(variant['name'], status=STATUS[variant['status']], number=variant['extra_used_bytes'])}><th scope='row'>{e(variant['name'])}</th><td class='{variant['status']}'>"
                         f"{STATUS[variant['status']]}</td>{''.join(overview_cells)}"
                         f"<td>{size(variant['extra_used_bytes'])}</td></tr>")
         groups = []
@@ -111,14 +112,13 @@ def rank_html(report):
             groups.append(f"<h3>{LABELS[kind]} · {group['count']}</h3>"
                           f"<p>Медиана: {e(group_summary(group, 'median'))}<br>"
                           f"p95: {e(group_summary(group, 'p95'))}</p>{table}")
-        cards.append(f"<article><h2>{e(variant['name'])}</h2><p><span class='{variant['status']}'>"
+        cards.append(f"<article {attrs(variant['name'], status=STATUS[variant['status']], number=variant['extra_used_bytes'])}><h2>{e(variant['name'])}</h2><p><span class='{variant['status']}'>"
                      f"{STATUS[variant['status']]}</span> · {size(variant['extra_used_bytes'])}</p>"
                      f"{why}{''.join(groups)}</article>")
     frontier = "".join(f"<li>{e(name)}</li>" for name in report["frontier"])
     warnings = "".join(f"<p class='excluded'>{e(warning)}</p>" for warning in report["warnings"])
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Index Rehearsal · выбор варианта</title>
-<style>:root{{color-scheme:dark}}*{{box-sizing:border-box}}body{{margin:0;background:#090909;color:#fafafa;font:14px/1.55 system-ui,sans-serif}}main{{max-width:1100px;margin:auto;padding:32px 20px}}h1{{font-size:clamp(25px,5vw,40px);margin:8px 0;letter-spacing:-.04em}}h2{{font-size:20px;margin:0 0 8px}}h3{{margin-bottom:6px}}p,small,footer{{color:#bbb}}article,section{{background:#111;border:1px solid #292929;border-radius:12px;padding:18px;margin:14px 0;overflow-wrap:anywhere}}.frontier{{color:#8ee2ae}}.excluded{{color:#ffad9e}}.dominated{{color:#e3c697}}.scroll{{overflow-x:auto}}table{{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}}th,td{{padding:9px;border-bottom:1px solid #292929}}td{{white-space:nowrap}}th{{font-weight:500}}@media(max-width:600px){{main{{padding:16px 12px}}article,section{{padding:12px}}}}</style></head><body><main>
+    return document("Выбор варианта", f"""
 <small>INDEX REHEARSAL / ВЫБОР ВАРИАНТА</small><h1>{e(report['database'])}</h1><p>SQLite {e(report['sqlite_version'])} · сохранённые измерения</p>
 <section><h2>Граница Парето</h2><p>Допущено: {report['eligible_count']} из {len(report['variants'])}</p><p>{e(limits(report))}</p>{'<ul>' + frontier + '</ul>' if frontier else '<p>Нет допущенных вариантов.</p>'}{warnings}</section>
-<section><h2>Сводка вариантов</h2><p>Среднее изменение времени относительно собственной базовой стороны.</p><div class='scroll'><table><thead><tr><th>Вариант</th><th>Статус</th><th>Чтение, медиана</th><th>Чтение, p95</th><th>Запись, медиана</th><th>Запись, p95</th><th>Место</th></tr></thead><tbody>{''.join(overview)}</tbody></table></div></section>
-{''.join(cards)}<footer>{NOTE}</footer></main></body></html>"""
+<section><h2>Сводка вариантов</h2><p>Среднее изменение времени относительно собственной базовой стороны.</p><div class='scroll'><table><thead><tr><th>Вариант</th><th>Статус</th><th>Чтение, медиана</th><th>Чтение, p95</th><th>Запись, медиана</th><th>Запись, p95</th><th>Место</th></tr></thead><tbody data-report-list>{''.join(overview)}</tbody></table></div></section>
+<div data-report-list>{''.join(cards)}</div><footer>{NOTE}</footer>""")

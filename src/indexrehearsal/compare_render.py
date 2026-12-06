@@ -1,3 +1,4 @@
+from .html_report import attrs, document
 from .render import e, ms
 
 
@@ -85,7 +86,7 @@ def compare_html(result):
         status = "bad" if item["threshold_exceeded"] else "muted"
         badge = "<span class='bad'>Порог превышен</span>" if item["threshold_exceeded"] else "<span class='muted'>В пределах порога</span>"
         label = "Чтение" if item["kind"] == "queries" else "Запись"
-        rows.append(f"""<article><header><div><small>{e(item['candidate'])} / {label}</small><h3>{e(item['name'])}</h3></div>{badge}</header>
+        rows.append(f"""<article {attrs(item['candidate'] + ' / ' + item['name'], status='Регрессия' if item['threshold_exceeded'] else 'В пределах порога', number=item['change_pct'])}><header><div><small>{e(item['candidate'])} / {label}</small><h3>{e(item['name'])}</h3></div>{badge}</header>
 <div class="metrics"><div><small>Медиана варианта</small><strong>{ms(item['candidate_before_ms'])} → {ms(item['candidate_after_ms'])}</strong><span class="{status}">{signed(item['change_pct'])}</span></div>
 <div><small>Медиана базы</small><strong>{ms(item['baseline_before_ms'])} → {ms(item['baseline_after_ms'])}</strong></div>
 <div><small>Вариант / база</small><strong>{relative(item['relative_before'])} → {relative(item['relative_after'])}</strong><span>{signed(item['relative_change_pct'])}</span></div></div>
@@ -97,8 +98,7 @@ def compare_html(result):
     )
     storage_section = f"<section class='summary'><h2>Дополнительное занятое место</h2><ul>{storage}</ul></section>" if storage else ""
     differences = "".join(f"<li>{'Добавлено' if d['status'] == 'added' else 'Удалено'}: {e(d['candidate'])} / {e(d['name'])}</li>" for d in result["differences"])
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Index Rehearsal · сравнение</title>
-<style>:root{{color-scheme:dark}}*{{box-sizing:border-box}}body{{margin:0;background:#090909;color:#fafafa;font:14px/1.55 system-ui,sans-serif}}main{{max-width:1050px;margin:auto;padding:32px 20px}}h1{{font-size:clamp(25px,5vw,40px);letter-spacing:-.04em;margin:8px 0}}h2{{font-size:21px}}h3{{font-size:18px;margin:3px 0;overflow-wrap:anywhere}}h4{{margin:0}}small,.muted{{color:#aaa}}.bad{{color:#ffa8a8}}.passed{{color:#94d7ae}}.failed,.incomparable{{color:#ffa8a8}}.summary,article{{background:#111;border:1px solid #292929;border-radius:12px;padding:18px;margin:14px 0}}.summary strong{{font-size:22px}}header{{display:flex;justify-content:space-between;align-items:center;gap:12px}}.metrics,.plans{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:15px}}.plans{{grid-template-columns:1fr 1fr}}.metrics>div{{border:1px solid #292929;padding:12px;border-radius:8px}}.metrics strong,.metrics span{{display:block;overflow-wrap:anywhere}}.metrics strong{{font-variant-numeric:tabular-nums;margin:6px 0}}details{{border-top:1px solid #292929;padding-top:8px}}li{{overflow-wrap:anywhere}}@media(max-width:650px){{.metrics,.plans{{grid-template-columns:1fr}}header{{align-items:flex-start;flex-direction:column}}}}</style></head><body><main>
+    return document("Сравнение", f"""
 <small>INDEX REHEARSAL / СРАВНЕНИЕ</small><h1>Сравнение отчётов</h1><p class="muted">SQLite {e(result['before']['sqlite_version'])} → {e(result['after']['sqlite_version'])}</p>
 <section class="summary"><strong class="{e(result['gate_status'])}">{e(verdict(result))}</strong><p>Общих измерений: {len(result['items'])} · превышений порога: {result['threshold_exceeded_count']} · пороги: {result['threshold_pct']:g}% и {result['threshold_ms']:g} мс</p><ul>{warnings}</ul></section>
-{''.join(rows)}{storage_section}<ul>{differences}</ul><footer class="muted">Пороговая проверка медиан не является статистическим тестом. Учитывайте разброс, оборудование и условия измерения.</footer></main></body></html>"""
+<div data-report-list>{''.join(rows)}</div>{storage_section}<ul>{differences}</ul><footer class="muted">Пороговая проверка медиан не является статистическим тестом. Учитывайте разброс, оборудование и условия измерения.</footer>""")

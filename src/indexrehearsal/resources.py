@@ -25,9 +25,9 @@ def directory_bytes(root):
 def check_disk(root, *, max_temp_mib=None, min_free_mib=0, additional=0):
     free = shutil.disk_usage(root).free
     if free < additional + min_free_mib * MIB:
-        raise RehearsalError("insufficient free disk space for rehearsal")
+        raise RehearsalError("insufficient free disk space for rehearsal", code="resource_limit")
     if max_temp_mib is not None and directory_bytes(root) + additional > max_temp_mib * MIB:
-        raise RehearsalError("temporary disk budget exceeded")
+        raise RehearsalError("temporary disk budget exceeded", code="resource_limit")
 
 
 def preparation(source, dest, timeout_ms, *, backup, live=False):
@@ -53,10 +53,10 @@ def preparation(source, dest, timeout_ms, *, backup, live=False):
             with source.open("rb") as src, dest.open("xb") as dst:
                 for block in iter(lambda: src.read(MIB), b""):
                     if time.monotonic() - start >= timeout_ms / 1000:
-                        raise RehearsalError("snapshot copy timed out")
+                        raise RehearsalError("snapshot copy timed out", code="timeout")
                     dst.write(block)
         if time.monotonic() - start >= timeout_ms / 1000:
-            raise RehearsalError("snapshot copy timed out")
+            raise RehearsalError("snapshot copy timed out", code="timeout")
     if context is not None:
         context["copy_ms"] += (time.monotonic() - start) * 1000
         context["logical_copy_bytes"] += dest.stat().st_size

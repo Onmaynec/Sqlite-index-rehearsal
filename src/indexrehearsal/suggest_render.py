@@ -1,3 +1,4 @@
+from .html_report import attrs, document
 from .render import e
 from .engine import key_sql
 
@@ -94,7 +95,7 @@ def suggest_html(report):
             f"{plan_html(query['baseline_plan'])}</div><div><h4>После</h4>{plan_html(query['candidate_plan'])}</div></div></details>"
             for query in item["evidence"]
         )
-        items.append(f"""<article><h2>{e(item['index']['table'])} ({e(key_label(item))})</h2><code>{e(item['index']['name'])}</code>
+        items.append(f"""<article {attrs(item['index']['table'], status='Предложение', number=item.get('weighted_coverage',len(item['evidence'])))}><h2>{e(item['index']['table'])} ({e(key_label(item))})</h2><code>{e(item['index']['name'])}</code>
 <p>Вес запросов: {item.get('weighted_coverage', len(item['evidence'])):g} · выбран в {len(item['evidence'])} запросах · SEARCH: {item['search_count']} · покрывающий: {item['covering_count']} · изменение числа временных B-tree: {-item['sort_delta']:+d}</p>{queries}</article>""")
     if not items:
         items.append("<article>В проверенном наборе нет подходящих вариантов.</article>")
@@ -115,7 +116,6 @@ def suggest_html(report):
     samples = f"<section><h2>Разнообразие значений</h2><p>Ограниченная выборка, не точная селективность.</p><ul>{sampled}</ul></section>" if sampled else ""
     failures = "".join(f"<li>{e(failure_label(f))}</li>" for f in report.get("failed_probes", []))
     failed = f"<section><h2>Сбойные пробы</h2><ul>{failures}</ul></section>" if failures else ""
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Index Rehearsal · подбор индексов</title>
-<style>:root{{color-scheme:dark}}*{{box-sizing:border-box}}body{{margin:0;background:#090909;color:#fafafa;font:14px/1.55 system-ui,sans-serif}}main{{max-width:1100px;margin:auto;padding:32px 20px}}h1{{font-size:clamp(25px,5vw,40px);letter-spacing:-.04em;margin:8px 0}}h2{{font-size:20px;margin:0 0 8px}}h4{{margin:0}}small,p,footer{{color:#aaa}}article,section{{background:#111;border:1px solid #292929;border-radius:12px;padding:18px;margin:14px 0;overflow-wrap:anywhere}}.plans{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px}}.plans div{{background:#090909;padding:12px;border-radius:8px}}li{{overflow-wrap:anywhere}}details{{border-top:1px solid #292929;padding:10px 0}}summary{{cursor:pointer}}.note{{color:#f5cb91}}@media(max-width:650px){{.plans{{grid-template-columns:1fr}}}}</style></head><body><main>
+    return document("Подбор индексов", f"""
 <small>INDEX REHEARSAL / ПОДБОР ИНДЕКСОВ</small><h1>{e(report['database'])}</h1><p>SQLite {e(report['sqlite_version'])} · предварительная проверка планов</p><section><h2>{len(report['suggestions'])} вариантов для репетиции</h2><p>{e(summary(report))}</p><p>{e(bounds(report))}</p>{shortened}<p class="note">{LIMITATION}</p></section>
-{''.join(items)}{failed}<section><h2>Затронутые обычные столбцы</h2><ul>{queries}</ul></section>{samples}<footer>Все пробные индексы независимы. Сложные выражения и запросы могут не распознаваться; частичные индексы требуют явного включения.</footer></main></body></html>"""
+<div data-report-list>{''.join(items)}</div>{failed}<section><h2>Затронутые обычные столбцы</h2><ul>{queries}</ul></section>{samples}<footer>Все пробные индексы независимы. Сложные выражения и запросы могут не распознаваться; частичные индексы требуют явного включения.</footer>""")

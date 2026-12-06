@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from indexrehearsal.advisor import hints, tokens
+from indexrehearsal.advisor import hints
 from indexrehearsal.cli import main
 from indexrehearsal.config import RehearsalError, load_config
 from indexrehearsal.engine import rehearse

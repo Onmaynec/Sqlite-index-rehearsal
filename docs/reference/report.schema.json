@@ -1,0 +1,305 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index Rehearsal report",
+  "description": "Structural schema; CLI validates additional cross-field and SQL semantics.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "sqlite_version": {
+      "type": "string"
+    },
+    "database": {
+      "type": "string"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "warmup": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300000
+        },
+        "max_rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "analyze": {
+          "type": "boolean"
+        },
+        "read_mode": {
+          "enum": [
+            "warm",
+            "cold"
+          ]
+        }
+      },
+      "required": [
+        "runs",
+        "warmup",
+        "timeout_ms",
+        "max_rows",
+        "analyze"
+      ],
+      "additionalProperties": true
+    },
+    "result_match": {
+      "type": "boolean"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/index"
+            },
+            "minItems": 0
+          },
+          "drop_indexes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+            },
+            "minItems": 0
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/measurement"
+            },
+            "minItems": 0
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/measurement"
+            },
+            "minItems": 0
+          }
+        },
+        "required": [
+          "name",
+          "indexes"
+        ],
+        "additionalProperties": true
+      },
+      "minItems": 0
+    },
+    "candidate_statuses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed",
+              "timeout"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "additionalProperties": true
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "schema_version",
+    "sqlite_version",
+    "database",
+    "settings",
+    "result_match",
+    "candidates"
+  ],
+  "additionalProperties": true,
+  "$defs": {
+    "stats": {
+      "type": "object",
+      "properties": {
+        "median_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p95_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p99_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "samples_ms": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "median_ms",
+        "p95_ms"
+      ],
+      "additionalProperties": true
+    },
+    "measurement": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "result_match": {
+          "type": "boolean"
+        },
+        "baseline": {
+          "$ref": "#/$defs/stats"
+        },
+        "candidate": {
+          "$ref": "#/$defs/stats"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "name",
+        "result_match",
+        "baseline",
+        "candidate"
+      ],
+      "additionalProperties": true
+    },
+    "index": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "table": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "name",
+        "table"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "columns"
+          ]
+        },
+        {
+          "required": [
+            "keys"
+          ]
+        }
+      ]
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        },
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "order": {
+          "enum": [
+            "ASC",
+            "DESC"
+          ]
+        },
+        "collation": {
+          "type": "string",
+          "pattern": "^(?=.*\\S)[^\\u0000-\\u001f]+$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "column"
+          ]
+        },
+        {
+          "required": [
+            "expression"
+          ]
+        }
+      ]
+    }
+  }
+}

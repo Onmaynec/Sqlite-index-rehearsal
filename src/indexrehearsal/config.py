@@ -1,10 +1,15 @@
 import json
 import math
 from pathlib import Path
+from typing import cast
+
+from .models import Workload
 
 
 class RehearsalError(Exception):
-    pass
+    def __init__(self, message: str, *, code: str = "invalid_input") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def object_fields(value, required, optional=()):
@@ -135,7 +140,7 @@ def validate_index(index):
             name(key["collation"])
 
 
-def load_config(path, *, require_candidates=True):
+def load_config(path, *, require_candidates=True) -> Workload:
     def pairs(items):
         out = {}
         for k, v in items:
@@ -149,6 +154,11 @@ def load_config(path, *, require_candidates=True):
 
     with Path(path).open(encoding="utf-8") as stream:
         cfg = json.load(stream, object_pairs_hook=pairs, parse_constant=invalid_constant)
+    return validate_config(cfg, require_candidates=require_candidates)
+
+
+def validate_config(cfg, *, require_candidates=True) -> Workload:
+    """Normalize and validate a workload from any source."""
     fields = ("queries", "writes", "runs", "warmup", "timeout_ms", "max_rows", "analyze", "read_mode")
     object_fields(cfg, ("candidates",) if require_candidates else (),
                   fields if require_candidates else fields + ("candidates",))
@@ -204,4 +214,4 @@ def load_config(path, *, require_candidates=True):
             validate_index(index)
         unique_names(candidate["indexes"])
     unique_names(cfg["candidates"], reserved=("baseline",))
-    return cfg
+    return cast(Workload, cfg)

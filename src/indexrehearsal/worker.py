@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from .config import RehearsalError
+from .cli_support import error_code
 from .engine import rehearse
 from .resources import check_disk
 
@@ -103,13 +104,13 @@ def worker_main():
         print(json.dumps(export(report), ensure_ascii=True, allow_nan=False))
         return 0
     except Exception as error:
-        print("rehearsal failed (details redacted)" if request["redact_metadata"] else str(error), file=sys.stderr)
+        print(json.dumps({"code": error_code(error), "message": "rehearsal failed (details redacted)" if request["redact_metadata"] else str(error)[:4096]}, ensure_ascii=True), file=sys.stderr)
         return 2
 
 
 def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None,
                min_free_mib=0, max_memory_mib=None, overall_timeout_ms=None,
-               continue_on_error=False, checkpoint=None, redact_metadata=False):
+               continue_on_error=False, checkpoint=None, redact_metadata=False, progress=None):
     if result_key is not None and len(result_key) != 32:
         raise RehearsalError("result key must contain exactly 32 random bytes")
     if max_memory_mib is not None and sys.platform == "win32":
@@ -125,7 +126,7 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                    "key": result_key.hex() if result_key else None, "root": str(root),
                    "max_temp_mib": max_temp_mib, "min_free_mib": min_free_mib,
                    "max_memory_mib": max_memory_mib, "continue_on_error": continue_on_error,
-                   "checkpoint": str(root / "checkpoint.json") if checkpoint else None,
+                   "checkpoint": str(root / "checkpoint.json") if checkpoint or progress else None,
                    "redact_metadata": redact_metadata}
         # A zipapp must launch itself; an installed package launches as a module.
         program = Path(sys.argv[0])
@@ -133,9 +134,10 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
         deadline = time.monotonic() + overall_timeout_ms / 1000 if overall_timeout_ms is not None else None
         private_checkpoint = root / "checkpoint.json"
         last_contents = None
+        last_statuses = {}
         def sync_checkpoint(failure=None):
             nonlocal last_contents
-            if checkpoint is None:
+            if checkpoint is None and progress is None:
                 return
             contents = read_checkpoint(private_checkpoint, attempts=10 if failure else 2)
             if contents is None:
@@ -150,7 +152,13 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                         if status["status"] == "running":
                             status.update(status="timeout" if "timed out" in failure else "failed",
                                           error="details redacted" if redact_metadata else failure)
-                atomic_json(checkpoint, data)
+                if checkpoint:
+                    atomic_json(checkpoint, data)
+                if progress:
+                    for i, status in enumerate(data["candidate_statuses"], 1):
+                        if last_statuses.get(i) != status["status"]:
+                            progress(f"Вариант {i}: {status['status']}")
+                            last_statuses[i] = status["status"]
                 last_contents = contents
         with tempfile.TemporaryFile(dir=root) as output, tempfile.TemporaryFile(dir=root) as errors:
             proc = subprocess.Popen(command + ["__worker"], stdin=subprocess.PIPE, stdout=output, stderr=errors)
@@ -159,7 +167,7 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                 payload = json.dumps(request, ensure_ascii=True).encode("ascii")
                 while True:
                     if deadline is not None and time.monotonic() >= deadline:
-                        raise RehearsalError("overall rehearsal timed out")
+                        raise RehearsalError("overall rehearsal timed out", code="timeout")
                     check_disk(root, max_temp_mib=max_temp_mib, min_free_mib=min_free_mib)
                     sync_checkpoint()
                     try:
@@ -168,13 +176,17 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                     except subprocess.TimeoutExpired:
                         payload = None
                 if deadline is not None and time.monotonic() >= deadline:
-                    raise RehearsalError("overall rehearsal timed out")
+                    raise RehearsalError("overall rehearsal timed out", code="timeout")
                 check_disk(root, max_temp_mib=max_temp_mib, min_free_mib=min_free_mib)
                 sync_checkpoint()
                 if proc.returncode:
                     errors.seek(0)
-                    raise RehearsalError(errors.read(8192).decode("utf-8", errors="replace").strip() or
-                                         f"rehearsal worker exited with status {proc.returncode}")
+                    detail = errors.read(65536).decode("utf-8", errors="replace").strip()
+                    try:
+                        info = json.loads(detail)
+                        raise RehearsalError(info["message"], code=info["code"])
+                    except (ValueError, TypeError, KeyError):
+                        raise RehearsalError(detail or f"rehearsal worker exited with status {proc.returncode}", code="worker_error")
                 output.seek(0)
                 report = json.load(output)
                 if checkpoint:

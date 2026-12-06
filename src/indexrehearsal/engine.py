@@ -27,7 +27,7 @@ def deadline(conn, timeout_ms):
 
     def check():
         if time.monotonic() >= end:
-            raise RehearsalError("operation timed out")
+            raise RehearsalError("operation timed out", code="timeout")
 
     conn.set_progress_handler(lambda: int(time.monotonic() >= end), 1000)
     try:
@@ -36,7 +36,7 @@ def deadline(conn, timeout_ms):
         check()
     except sqlite3.OperationalError as error:
         if time.monotonic() >= end:
-            raise RehearsalError("operation timed out") from error
+            raise RehearsalError("operation timed out", code="timeout") from error
         raise
     finally:
         conn.set_progress_handler(None, 0)
@@ -54,7 +54,7 @@ def snapshot(source, dest, timeout_ms):
 
     def progress(status, remaining, total):
         if time.monotonic() >= end:
-            raise RehearsalError("database backup timed out")
+            raise RehearsalError("database backup timed out", code="timeout")
 
     with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
         with closing(sqlite3.connect(dest)) as copy:
@@ -558,7 +558,7 @@ def _rehearse(source, cfg, root, accounting, result_key, continue_on_error, chec
             status.update(status="timeout" if "timed out" in str(error).lower() else "failed", error=str(error))
             publish()
             if not continue_on_error:
-                raise RehearsalError(f"{candidate['name']}: {error}") from error
+                raise RehearsalError(f"{candidate['name']}: {error}", code=getattr(error, "code", "sqlite_error" if isinstance(error, sqlite3.Error) else "invalid_input")) from error
         finally:
             for suffix in ("", "-wal", "-shm", "-journal"):
                 Path(str(candidate_path) + suffix).unlink(missing_ok=True)
