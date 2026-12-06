@@ -198,6 +198,7 @@ def main(argv=None):
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)
+    parser.add_argument("--result-key-file", type=Path, help="файл с 32 случайными байтами для защищённых отпечатков результатов")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--html", type=Path)
     args = parser.parse_args(argv)
@@ -209,7 +210,11 @@ def main(argv=None):
             if args.html.resolve() in {Path(str(source) + suffix) for suffix in ("", "-wal", "-shm", "-journal")}:
                 raise RehearsalError("HTML report cannot use a database or sidecar path")
         cfg = load_config(args.config)
-        report = rehearse(args.database, cfg)
+        result_key = None
+        if args.result_key_file:
+            with args.result_key_file.open("rb") as stream:
+                result_key = stream.read(33)
+        report = rehearse(args.database, cfg, result_key=result_key)
         if args.html:
             with args.html.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(render_html(report))

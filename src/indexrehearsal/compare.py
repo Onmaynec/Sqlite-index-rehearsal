@@ -2,114 +2,8 @@ import json
 import math
 from pathlib import Path
 
-from .config import RehearsalError
-
-
-def fail(message):
-    raise RehearsalError(message)
-
-
-def unique_pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            fail(f"повторяющийся ключ отчёта: {key}")
-        result[key] = value
-    return result
-
-
-def invalid_constant(value):
-    fail(f"недопустимое число в отчёте: {value}")
-
-
-def mapping(value, label):
-    if not isinstance(value, dict):
-        fail(f"{label}: ожидается объект")
-    return value
-
-
-def named(items, label):
-    if not isinstance(items, list):
-        fail(f"{label}: ожидается массив")
-    out = {}
-    for item in items:
-        mapping(item, label)
-        name = item.get("name")
-        if not isinstance(name, str) or not name.strip():
-            fail(f"{label}: отсутствует название")
-        if name in out:
-            fail(f"{label}: повторяющееся название {name}")
-        out[name] = item
-    return out
-
-
-def number(value, label):
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-        fail(f"{label}: ожидается конечное неотрицательное число")
-    return value
-
-
-def flag(value, label):
-    if type(value) is not bool:
-        fail(f"{label}: ожидается логическое значение")
-    return value
-
-
-def validate_report(report):
-    mapping(report, "отчёт")
-    if type(report.get("schema_version")) is not int or report["schema_version"] != 1:
-        fail("неподдерживаемая схема отчёта")
-    for key in ("sqlite_version", "database"):
-        if not isinstance(report.get(key), str):
-            fail(f"отсутствует {key}")
-    settings = mapping(report.get("settings"), "settings")
-    for key, low, high in (("runs", 1, 100), ("warmup", 0, 20), ("timeout_ms", 1, 300000), ("max_rows", 1, 1000000)):
-        if type(settings.get(key)) is not int or not low <= settings[key] <= high:
-            fail(f"некорректный параметр {key}")
-    flag(settings.get("analyze"), "analyze")
-    for key in ("source_sha256", "workload_sha256"):
-        if key in report and (not isinstance(report[key], str) or len(report[key]) != 64
-                              or any(c not in "0123456789abcdef" for c in report[key])):
-            fail(f"некорректный {key}")
-    if "environment" in report:
-        env = mapping(report["environment"], "environment")
-        if not all(isinstance(env.get(key), str) for key in ("python", "system", "release", "machine")):
-            fail("некорректные метаданные среды")
-    if "tool_version" in report and not isinstance(report["tool_version"], str):
-        fail("некорректная версия утилиты")
-    if "measurement_version" in report and type(report["measurement_version"]) is not int:
-        fail("некорректная версия методики")
-    candidates = named(report.get("candidates"), "candidates")
-    if not candidates:
-        fail("отчёт не содержит вариантов")
-    for candidate in candidates.values():
-        if "indexes" not in candidate:
-            fail("отсутствует список индексов")
-        if "extra_used_bytes" in candidate and type(candidate["extra_used_bytes"]) is not int:
-            fail("некорректный extra_used_bytes")
-        if "build_ms" in candidate:
-            number(candidate["build_ms"], "build_ms")
-        for key in ("indexes", "drop_indexes"):
-            if not isinstance(candidate.get(key, []), list):
-                fail(f"некорректный {key}")
-        items = []
-        for kind in ("queries", "writes"):
-            group = named(candidate.get(kind, []), kind)
-            items.extend(group.values())
-            for item in group.values():
-                flag(item.get("result_match"), "result_match")
-                for side in ("baseline", "candidate"):
-                    if kind == "queries" and side + "_plan" in item:
-                        plan = item[side + "_plan"]
-                        if not isinstance(plan, list) or any(not isinstance(row, dict) or not isinstance(row.get("detail"), str) for row in plan):
-                            fail("некорректный план запроса")
-                    times = mapping(item.get(side), side)
-                    number(times.get("median_ms"), "median_ms")
-                    number(times.get("p95_ms"), "p95_ms")
-        if not items:
-            fail("вариант не содержит измерений")
-    flag(report.get("result_match"), "result_match")
-    return report
+from .report_validation import (flag, invalid_constant, named, number, unique_pairs,
+                                validate_report, verified)
 
 
 def load_report(path):
@@ -132,6 +26,39 @@ def percent(new, old):
     return result if math.isfinite(result) else None
 
 
+def cross_check(old, new, keyed):
+    """Compare available evidence without interpreting missing data as a match."""
+    fields = ("rows", "candidate_rows", "ordered")
+    for field in fields:
+        if field in old and field in new and old[field] != new[field]:
+            return "mismatch"
+    if keyed:
+        return ("matched" if old["result_fingerprints"] == new["result_fingerprints"]
+                else "mismatch")
+    if all(field in old and field in new for field in ("rows", "candidate_rows")):
+        return "counts_only"
+    return "unknown"
+
+
+def cross_result(old, new, kind, keyed):
+    if kind == "queries":
+        return cross_check(old, new, keyed)
+    for field in ("statement_count", "baseline_changes", "candidate_changes"):
+        if field in old and field in new and old[field] != new[field]:
+            return "mismatch"
+    if "verification" not in old or "verification" not in new:
+        return "unknown"
+    earlier, later = named(old["verification"], "verification"), named(new["verification"], "verification")
+    if earlier.keys() != later.keys():
+        return "mismatch"
+    states = [cross_check(earlier[key], later[key], keyed) for key in earlier]
+    if "mismatch" in states:
+        return "mismatch"
+    if not states or "unknown" in states:
+        return "unknown"
+    return "matched" if all(state == "matched" for state in states) else "counts_only"
+
+
 def item_comparison(candidate, kind, name, old, new, threshold_pct, threshold_ms):
     old_base, new_base = old["baseline"]["median_ms"], new["baseline"]["median_ms"]
     old_time, new_time = old["candidate"]["median_ms"], new["candidate"]["median_ms"]
@@ -149,7 +76,7 @@ def item_comparison(candidate, kind, name, old, new, threshold_pct, threshold_ms
         "delta_ms": delta, "change_pct": change,
         "relative_before": old_relative, "relative_after": new_relative,
         "relative_change_pct": relative_change,
-        "result_match": old["result_match"] and new["result_match"],
+        "result_match": verified(old, kind) and verified(new, kind),
         "threshold_exceeded": above_absolute and above_relative,
     }
     if kind == "queries":
@@ -193,6 +120,14 @@ def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_i
     if before["database"] != after["database"]:
         warn("database_name_different", "Имена файлов базы различаются.", False)
 
+    same_inputs = all(key in before and key in after and before[key] == after[key]
+                      for key in ("source_sha256", "workload_sha256"))
+    keyed = ("result_key_id" in before and before.get("result_key_id") == after.get("result_key_id"))
+    if same_inputs and not keyed and ("result_key_id" in before or "result_key_id" in after):
+        warn("result_keys_different", "Защищённые отпечатки отсутствуют с одной стороны или созданы разными ключами.")
+    if not same_inputs:
+        warn("cross_results_unavailable", "Проверка результатов между запусками требует одинаковых отпечатков снимка и нагрузки.", False)
+
     left = named(before["candidates"], "candidates")
     right = named(after["candidates"], "candidates")
     items = []
@@ -220,17 +155,25 @@ def compare_reports(before, after, threshold_pct=10.0, threshold_ms=0.1, allow_i
                     differences.append({"candidate": cname, "kind": kind, "name": name,
                                         "status": "added" if name in newer else "removed"})
                     continue
-                items.append(item_comparison(cname, kind, name, older[name], newer[name], threshold_pct, threshold_ms))
+                item = item_comparison(cname, kind, name, older[name], newer[name], threshold_pct, threshold_ms)
+                state = cross_result(older[name], newer[name], kind, keyed) if same_inputs else "unknown"
+                item["cross_result_status"] = state
+                if state == "mismatch":
+                    item["result_match"] = False
+                    warn("cross_result_mismatch", f"Результаты между запусками различаются: «{cname}» / «{name}».", False)
+                items.append(item)
     if differences:
         warn("coverage_different", "Набор вариантов или измерений изменился.")
     if not items:
         warn("no_overlap", "Нет общих измерений для сравнения.")
+    if same_inputs and any(item["cross_result_status"] in ("unknown", "counts_only") for item in items):
+        warn("cross_results_partial", "Полное совпадение содержимого между запусками не установлено; доступны только сохранённые проверки и счётчики.", False)
     comparable = not any(w["blocking"] for w in warnings)
     gate_enabled = bool(items) and (comparable or allow_incomparable)
     checks_match = before["result_match"] and after["result_match"] and all(
-        item["result_match"] for report in (before, after) for candidate in report["candidates"]
-        for item in candidate.get("queries", []) + candidate.get("writes", [])
-    )
+        verified(item, kind) for report in (before, after) for candidate in report["candidates"]
+        for kind in ("queries", "writes") for item in candidate.get(kind, [])
+    ) and all(item["result_match"] for item in items)
     regression_count = sum(item["threshold_exceeded"] for item in items)
     status = ("failed" if not checks_match or (gate_enabled and regression_count) else
               "incomparable" if not gate_enabled else "passed")

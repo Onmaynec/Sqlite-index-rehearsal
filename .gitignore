@@ -10,3 +10,6 @@ dist/
 *.sqlite-wal
 *.sqlite-shm
 *.sqlite-journal
+
+# Local private key for result fingerprints
+result.key

@@ -1,6 +1,7 @@
 import math
 
-from .compare import flag, named, number, ratio, validate_report
+from .compare import ratio
+from .report_validation import number, validate_report, verified
 from .config import RehearsalError
 
 
@@ -16,18 +17,6 @@ def measured_ratio(new, old):
     if not value or not math.isfinite((value - 1) * 100):
         return None
     return value
-
-
-def verified(item, kind):
-    matches = [item["result_match"]]
-    if kind == "writes":
-        for key in ("changes_match", "baseline_stable", "candidate_stable"):
-            if key in item:
-                matches.append(flag(item[key], key))
-        if "verification" in item:
-            checks = named(item["verification"], "verification")
-            matches.extend(flag(check.get("result_match"), "result_match") for check in checks.values())
-    return all(matches)
 
 
 def summarize(items, kind, expected):

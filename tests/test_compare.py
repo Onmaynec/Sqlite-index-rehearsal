@@ -48,7 +48,10 @@ class CompareTests(unittest.TestCase):
         self.temp.cleanup()
 
     def changed_time(self, value):
-        self.after["candidates"][0]["queries"][0]["candidate"]["median_ms"] = value
+        times = self.after["candidates"][0]["queries"][0]["candidate"]
+        times["median_ms"] = value
+        if type(value) in (float, int):
+            times["p95_ms"] = value * 1.2
 
     def run_compare(self, **kwargs):
         return compare_reports(self.before, self.after, **kwargs)
@@ -65,7 +68,7 @@ class CompareTests(unittest.TestCase):
 
     def test_regression_and_relative_metric(self):
         self.changed_time(3.0)
-        self.after["candidates"][0]["queries"][0]["baseline"]["median_ms"] = 15.0
+        self.after["candidates"][0]["queries"][0]["baseline"].update(median_ms=15.0, p95_ms=18.0)
         result = self.run_compare()
         item = result["items"][0]
         self.assertEqual(exit_code(result), 1)

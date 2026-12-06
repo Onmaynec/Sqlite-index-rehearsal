@@ -120,7 +120,7 @@ class RankTests(unittest.TestCase):
     def test_unknown_timing_or_size_excludes(self):
         a, b, c, d = map(variant, ("a", "b", "c", "d"))
         a["queries"][0]["baseline"]["median_ms"] = 0
-        b["writes"][0]["candidate"]["p95_ms"] = 0
+        b["writes"][0]["candidate"].update(median_ms=0, p95_ms=0)
         c.pop("extra_used_bytes")
         result = rank_report(report(a, b, c, d))
         self.assertEqual(result["frontier"], ["d"])
@@ -133,7 +133,7 @@ class RankTests(unittest.TestCase):
     def test_extreme_ratio_is_unknown(self):
         a = variant("a")
         a["queries"][0]["baseline"]["median_ms"] = 1e-300
-        a["queries"][0]["candidate"]["median_ms"] = 1e300
+        a["queries"][0]["candidate"].update(median_ms=1e300, p95_ms=1e300)
         result = rank_report(report(a))
         self.assertEqual(result["frontier"], [])
         json.dumps(result, allow_nan=False)

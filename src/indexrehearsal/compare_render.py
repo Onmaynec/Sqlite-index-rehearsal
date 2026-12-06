@@ -14,6 +14,14 @@ def verdict(result):
             "incomparable": "Недостаточно сопоставимых данных"}[result["gate_status"]]
 
 
+CROSS_RESULT_LABELS = {
+    "matched": "Защищённые отпечатки совпали",
+    "counts_only": "Счётчики совпали; содержимое не проверено",
+    "unknown": "Недостаточно данных для межзапусковой проверки",
+    "mismatch": "Результаты между запусками различаются",
+}
+
+
 def compare_text(result):
     lines = [
         f"SQLite {result['before']['sqlite_version']} → {result['after']['sqlite_version']}",
@@ -23,7 +31,7 @@ def compare_text(result):
     for warning in result["warnings"]:
         lines.append(f"  {'Ограничение' if warning['blocking'] else 'Примечание'}: {warning['message']}")
     if not result["checks_match"]:
-        lines.append("  В одном из исходных отчётов не совпали результаты.")
+        lines.append("  Проверка результатов внутри отчётов или между запусками не пройдена.")
     if result["allow_incomparable"] and not result["comparable"] and result["gate_enabled"]:
         lines.append("  Проверка принудительно разрешена при несопоставимых данных.")
     for item in result["items"]:
@@ -34,6 +42,7 @@ def compare_text(result):
         lines.append(f"  Медиана базы: {ms(item['baseline_before_ms'])} → {ms(item['baseline_after_ms'])}")
         lines.append(f"  p95 варианта: {ms(item['p95_before_ms'])} → {ms(item['p95_after_ms'])}")
         lines.append(f"  Время варианта / базы: {relative(item['relative_before'])} → {relative(item['relative_after'])} ({signed(item['relative_change_pct'])})")
+        lines.append("  Межзапусковая проверка: " + CROSS_RESULT_LABELS[item["cross_result_status"]])
         if item.get("baseline_plan_changed") or item.get("candidate_plan_changed"):
             lines.append("  План запроса изменился.")
     for item in result["storage"]:
@@ -60,7 +69,7 @@ def compare_html(result):
         for w in result["warnings"]
     )
     if not result["checks_match"]:
-        warnings += "<li>В одном из отчётов не совпали результаты.</li>"
+        warnings += "<li>Проверка результатов внутри отчётов или между запусками не пройдена.</li>"
     if result["allow_incomparable"] and not result["comparable"] and result["gate_enabled"]:
         warnings += "<li>Проверка принудительно разрешена при несопоставимых данных.</li>"
     rows = []
@@ -72,7 +81,8 @@ def compare_html(result):
 <div class="metrics"><div><small>Медиана варианта</small><strong>{ms(item['candidate_before_ms'])} → {ms(item['candidate_after_ms'])}</strong><span class="{status}">{signed(item['change_pct'])}</span></div>
 <div><small>Медиана базы</small><strong>{ms(item['baseline_before_ms'])} → {ms(item['baseline_after_ms'])}</strong></div>
 <div><small>Вариант / база</small><strong>{relative(item['relative_before'])} → {relative(item['relative_after'])}</strong><span>{signed(item['relative_change_pct'])}</span></div></div>
-<p class="muted">p95 варианта: {ms(item['p95_before_ms'])} → {ms(item['p95_after_ms'])}</p>{plan_details(item)}</article>""")
+<p class="muted">p95 варианта: {ms(item['p95_before_ms'])} → {ms(item['p95_after_ms'])}</p>
+<p class="muted">Межзапусковая проверка: {e(CROSS_RESULT_LABELS[item['cross_result_status']])}</p>{plan_details(item)}</article>""")
     storage = "".join(
         f"<li>{e(item['candidate'])}: {item['extra_used_before_bytes']:+,} → {item['extra_used_after_bytes']:+,} байт (изменение {item['delta_bytes']:+,})</li>"
         for item in result["storage"]

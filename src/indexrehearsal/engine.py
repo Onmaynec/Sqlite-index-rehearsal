@@ -1,4 +1,6 @@
 import hashlib
+import hmac
+import re
 import json
 import platform
 import math
@@ -21,9 +23,20 @@ def ident(value):
 @contextmanager
 def deadline(conn, timeout_ms):
     end = time.monotonic() + timeout_ms / 1000
+
+    def check():
+        if time.monotonic() >= end:
+            raise RehearsalError("operation timed out")
+
     conn.set_progress_handler(lambda: int(time.monotonic() >= end), 1000)
     try:
-        yield
+        check()
+        yield check
+        check()
+    except sqlite3.OperationalError as error:
+        if time.monotonic() >= end:
+            raise RehearsalError("operation timed out") from error
+        raise
     finally:
         conn.set_progress_handler(None, 0)
 
@@ -45,6 +58,7 @@ def snapshot(source, dest, timeout_ms):
     with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as original:
         with closing(sqlite3.connect(dest)) as copy:
             original.backup(copy, pages=256, progress=progress, sleep=0.02)
+            progress(0, 0, 0)
 
 
 def page_usage(conn):
@@ -63,33 +77,87 @@ def key_sql(key):
     return term
 
 
+def ordinary_tables(conn):
+    if sqlite3.sqlite_version_info >= (3, 37, 0):
+        return {row[1] for row in conn.execute("PRAGMA main.table_list")
+                if row[0] == "main" and row[2] == "table" and not row[1].lower().startswith("sqlite_")}
+    rows = conn.execute("SELECT name, sql FROM main.sqlite_schema WHERE type='table'").fetchall()
+    # Older SQLite cannot reliably distinguish virtual-table shadow tables.
+    if any((sql or "").lstrip().upper().startswith("CREATE VIRTUAL TABLE") for _, sql in rows):
+        raise RehearsalError("SQLite 3.37+ required for index changes in databases with virtual tables")
+    return {name for name, _ in rows if not name.lower().startswith("sqlite_")}
+
+
+# Match complete SQLite tokens so quotes inside literals/comments are left alone.
+_SQL_TOKEN = re.compile(
+    r"""--[^\n]*|/\*[\s\S]*?(?:\*/|$)|'(?:''|[^'])*'|\[[^\]]*\]|`(?:``|[^`])*`|"(?:""|[^"])*" """
+    .rstrip()
+)
+
+def strict_fragment(fragment):
+    # Backtick-quoted identifiers have no double-quoted-string fallback.
+    # This also works on Python versions without Connection.setconfig().
+    def replace(match):
+        token = match.group()
+        if token.startswith('"'):
+            value = token[1:-1].replace('""', '"')
+            return "`" + value.replace("`", "``") + "`"
+        return token
+    return _SQL_TOKEN.sub(replace, fragment)
+
+
+@contextmanager
+def strict_ddl(conn):
+    """Disable DQS for DDL where sqlite3 exposes the option; otherwise rewrite tokens."""
+    option = getattr(sqlite3, "SQLITE_DBCONFIG_DQS_DDL", None)
+    if option is not None and hasattr(conn, "setconfig"):
+        try:
+            previous = conn.getconfig(option)
+            conn.setconfig(option, False)
+        except sqlite3.Error:
+            pass
+        else:
+            try:
+                yield lambda fragment: fragment
+            finally:
+                conn.setconfig(option, previous)
+            return
+    yield strict_fragment
+
+
 def create_index(conn, spec):
     validate_index(spec)
-    table = conn.execute("SELECT name, sql FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE", (spec["table"],)).fetchone()
-    if not table or table[0].lower().startswith("sqlite_") or (table[1] or "").lstrip().upper().startswith("CREATE VIRTUAL TABLE"):
+    table = conn.execute("SELECT name FROM main.sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE", (spec["table"],)).fetchone()
+    if not table or table[0] not in ordinary_tables(conn):
         raise RehearsalError(f"unsupported or missing table: {spec['table']}")
-    columns = {row[1] for row in conn.execute("PRAGMA table_xinfo(" + ident(table[0]) + ")") if row[6] == 0}
+    columns = {row[1] for row in conn.execute("PRAGMA main.table_xinfo(" + ident(table[0]) + ")") if row[6] == 0}
     keys = spec["keys"] if "keys" in spec else [{"column": column} for column in spec["columns"]]
-    chosen = []
-    for key in keys:
-        if "column" in key and key["column"] not in columns:
-            raise RehearsalError(f"unknown ordinary column: {table[0]}.{key['column']}")
-        chosen.append(key_sql(key))
-    sql = f"CREATE INDEX {ident(spec['name'])} ON {ident(table[0])} ({', '.join(chosen)})"
-    if "where" in spec:
-        sql += " WHERE " + spec["where"]
-    conn.execute(sql)
+    with strict_ddl(conn) as normalize:
+        chosen = []
+        for key in keys:
+            if "column" in key and key["column"] not in columns:
+                raise RehearsalError(f"unknown ordinary column: {table[0]}.{key['column']}")
+            strict_key = dict(key)
+            if "expression" in strict_key:
+                strict_key["expression"] = normalize(strict_key["expression"])
+            chosen.append(key_sql(strict_key))
+        sql = f"CREATE INDEX main.{ident(spec['name'])} ON {ident(table[0])} ({', '.join(chosen)})"
+        if "where" in spec:
+            sql += " WHERE " + normalize(spec["where"])
+        conn.execute(sql)
 
 
 def drop_index(conn, index_name):
     row = conn.execute(
-        "SELECT name, sql FROM main.sqlite_schema WHERE type='index' AND name=? COLLATE NOCASE",
+        "SELECT name, sql, tbl_name FROM main.sqlite_schema WHERE type='index' AND name=? COLLATE NOCASE",
         (index_name,),
     ).fetchone()
     if not row:
         raise RehearsalError(f"index to remove does not exist: {index_name}")
     if row[1] is None or row[0].lower().startswith("sqlite_"):
         raise RehearsalError(f"cannot remove a reserved SQLite index: {index_name}")
+    if row[2] not in ordinary_tables(conn):
+        raise RehearsalError(f"unsupported table for index removal: {row[2]}")
     conn.execute("DROP INDEX main." + ident(row[0]))
 
 
@@ -127,21 +195,23 @@ def row_digest(row):
 
 def verify_result(conn, query, cfg):
     hashes = []
-    with deadline(conn, cfg["timeout_ms"]):
+    with deadline(conn, cfg["timeout_ms"]) as check:
         cur = conn.execute(query["sql"], query["params"])
+        check()
         if cur.description is None:
             raise RehearsalError("only result-returning read queries are supported")
         names = [col[0] for col in cur.description]
         for row in cur:
+            check()
             if len(hashes) >= cfg["max_rows"]:
                 raise RehearsalError(f"row limit exceeded for {query['name']}")
             hashes.append(row_digest(row))
-    if not query["ordered"]:
-        hashes.sort()
-    digest = hashlib.sha256()
-    for value in hashes:
-        digest.update(value)
-    return names, len(hashes), digest.digest()
+        if not query["ordered"]:
+            hashes.sort()
+        digest = hashlib.sha256()
+        for value in hashes:
+            digest.update(value)
+        return names, len(hashes), digest.digest()
 
 
 def measure(conn, query, cfg):
@@ -181,11 +251,9 @@ def run_write_sample(template, workload, cfg):
                 raise RehearsalError("cannot select DELETE journal mode")
             conn.execute("PRAGMA synchronous=FULL")
             conn.execute("PRAGMA foreign_keys=ON")
-            tables = conn.execute("PRAGMA main.table_list").fetchall()
-            if not tables:
+            if sqlite3.sqlite_version_info < (3, 37, 0):
                 raise RehearsalError("write workloads require SQLite 3.37 or newer")
-            allowed_tables = {row[1] for row in tables if row[0] == "main"
-                              and row[2] == "table" and not row[1].lower().startswith("sqlite_")}
+            allowed_tables = ordinary_tables(conn)
             dml = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE}
             wrote = False
 
@@ -201,11 +269,12 @@ def run_write_sample(template, workload, cfg):
             before = page_usage(conn)
             changes = []
             try:
-                with deadline(conn, cfg["timeout_ms"]):
+                with deadline(conn, cfg["timeout_ms"]) as check:
                     start = time.perf_counter_ns()
                     conn.execute("BEGIN IMMEDIATE")
                     conn.set_authorizer(authorize)
                     for statement in workload["statements"]:
+                        check()
                         wrote = False
                         count = conn.total_changes
                         cursor = conn.execute(statement["sql"], statement["params"])
@@ -214,6 +283,7 @@ def run_write_sample(template, workload, cfg):
                             raise RehearsalError("write statements must be INSERT, UPDATE or DELETE without RETURNING")
                         changes.append(conn.total_changes - count)
                         cursor.close()
+                    check()
                     conn.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
                     conn.commit()
                     elapsed = (time.perf_counter_ns() - start) / 1_000_000
@@ -234,7 +304,20 @@ def run_write_sample(template, workload, cfg):
             }
 
 
-def compare_writes(baseline, candidate, workload, cfg):
+def result_fingerprint(key, result):
+    names, count, digest = result
+    meta = json.dumps([names, count], ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return hmac.new(key, b"indexrehearsal/result/v1\0" + meta + b"\0" + digest, hashlib.sha256).hexdigest()
+
+
+def fingerprint_fields(key, left, right):
+    if key is None:
+        return {}
+    return {"result_fingerprints": {"baseline": result_fingerprint(key, left),
+                                    "candidate": result_fingerprint(key, right)}}
+
+
+def compare_writes(baseline, candidate, workload, cfg, result_key=None):
     templates = (baseline, candidate)
     references = [run_write_sample(template, workload, cfg) for template in templates]
     samples = [[], []]
@@ -268,7 +351,8 @@ def compare_writes(baseline, candidate, workload, cfg):
         "candidate_allocated_growth_bytes": references[1]["allocated_growth"],
         "verification": [
             {"name": query["name"], "rows": left[1], "candidate_rows": right[1],
-             "ordered": query["ordered"], "result_match": match}
+             "ordered": query["ordered"], "result_match": match,
+             **fingerprint_fields(result_key, left, right)}
             for query, left, right, match in zip(workload["verify"], references[0]["checks"],
                                                   references[1]["checks"], check_matches)
         ],
@@ -277,7 +361,7 @@ def compare_writes(baseline, candidate, workload, cfg):
 
 
 
-def run_candidate(baseline, candidate_path, candidate, cfg):
+def run_candidate(baseline, candidate_path, candidate, cfg, result_key=None):
     snapshot(baseline, candidate_path, max(30000, cfg["timeout_ms"]))
     with closing(sqlite3.connect(baseline)) as original, closing(sqlite3.connect(candidate_path)) as trial:
         configure(original)
@@ -312,6 +396,7 @@ def run_candidate(baseline, candidate_path, candidate, cfg):
             queries.append({
                 "name": query["name"], "rows": before[1], "candidate_rows": after[1],
                 "ordered": query["ordered"], "result_match": before == after,
+                **fingerprint_fields(result_key, before, after),
                 "baseline": a, "candidate": b,
                 "speedup": a["median_ms"] / b["median_ms"] if b["median_ms"] else None,
                 "baseline_plan": baseline_plan, "candidate_plan": trial_plan,
@@ -319,7 +404,7 @@ def run_candidate(baseline, candidate_path, candidate, cfg):
     writes = []
     for workload in cfg.get("writes", []):
         try:
-            writes.append(compare_writes(baseline, candidate_path, workload, cfg))
+            writes.append(compare_writes(baseline, candidate_path, workload, cfg, result_key))
         except (sqlite3.Error, sqlite3.Warning, RehearsalError, OverflowError) as error:
             raise RehearsalError(f"{workload['name']}: {error}") from error
     return {
@@ -345,7 +430,9 @@ def workload_sha256(cfg):
     return hashlib.sha256(raw.encode("ascii")).hexdigest()
 
 
-def rehearse(source, cfg):
+def rehearse(source, cfg, *, result_key=None):
+    if result_key is not None and (not isinstance(result_key, bytes) or len(result_key) != 32):
+        raise RehearsalError("result key must contain exactly 32 random bytes")
     source = Path(source)
     if not source.is_file():
         raise RehearsalError(f"database not found: {source}")
@@ -364,7 +451,7 @@ def rehearse(source, cfg):
         for i, candidate in enumerate(cfg["candidates"]):
             try:
                 candidate_path = root / f"candidate-{i}.sqlite"
-                candidates.append(run_candidate(base, candidate_path, candidate, cfg))
+                candidates.append(run_candidate(base, candidate_path, candidate, cfg, result_key))
                 candidate_path.unlink()
             except (sqlite3.Error, sqlite3.Warning, RehearsalError, OverflowError) as error:
                 raise RehearsalError(f"{candidate['name']}: {error}") from error
@@ -372,6 +459,8 @@ def rehearse(source, cfg):
             "schema_version": 1, "sqlite_version": sqlite3.sqlite_version,
             "tool_version": __version__, "measurement_version": 1,
             "source_sha256": source_sha256, "workload_sha256": workload_sha256(cfg),
+            **({"result_key_id": hmac.new(result_key, b"indexrehearsal/key-id/v1", hashlib.sha256).hexdigest()}
+               if result_key is not None else {}),
             "environment": {"python": platform.python_version(), "system": platform.system(),
                             "release": platform.release(), "machine": platform.machine()},
             "database": source.name, "settings": {k: cfg[k] for k in ("runs", "warmup", "timeout_ms", "max_rows", "analyze")},

@@ -5,15 +5,14 @@ from pathlib import Path
 
 from . import __version__
 from .config import RehearsalError
-from .engine import configure, deadline, file_sha256, ident, lock_reads, plan, snapshot
+from .engine import configure, deadline, file_sha256, ident, lock_reads, ordinary_tables, plan, snapshot
 
 
 ASCII_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 
 def index_catalog(conn):
-    tables = sorted(row[1] for row in conn.execute("PRAGMA main.table_list")
-                    if row[0] == "main" and row[2] == "table" and not row[1].lower().startswith("sqlite_"))
+    tables = sorted(ordinary_tables(conn))
     indexes = []
     for table in tables:
         for _, name, unique, origin, partial in conn.execute("PRAGMA main.index_list(" + ident(table) + ")"):
