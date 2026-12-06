@@ -210,3 +210,11 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                 if proc.poll() is None:
                     proc.kill()
                 proc.wait()
+                # A deadline can expire during Popen itself, before communicate
+                # has a chance to close stdin (notably on slower macOS runners).
+                # Release that pipe explicitly on every path.
+                if proc.stdin is not None and not proc.stdin.closed:
+                    try:
+                        proc.stdin.close()
+                    except BrokenPipeError:
+                        pass

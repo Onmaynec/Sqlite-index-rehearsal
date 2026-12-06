@@ -3,8 +3,10 @@ import hashlib
 import io
 import json
 import sqlite3
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -273,6 +275,26 @@ class ConcurrentTests(unittest.TestCase):
         code, _, err = self.cli("concurrency", self.db, path, "--overall-timeout-ms", 1, "--error-format", "json")
         self.assertEqual(code, 2)
         self.assertEqual(json.loads(err)["error"]["code"], "timeout")
+        self.assert_source_unchanged()
+
+    def test_timeout_during_process_start_closes_input_pipe(self):
+        from indexrehearsal.worker import supervised
+        original = subprocess.Popen
+        spawned = []
+
+        def slow_start(*args, **kwargs):
+            proc = original(*args, **kwargs)
+            spawned.append(proc)
+            time.sleep(0.02)
+            return proc
+
+        with patch("indexrehearsal.worker.subprocess.Popen", side_effect=slow_start):
+            with self.assertRaises(RehearsalError) as raised:
+                supervised(self.db, self.config, concurrency=self.options, overall_timeout_ms=1)
+        self.assertEqual(raised.exception.code, "timeout")
+        self.assertEqual(len(spawned), 1)
+        self.assertIsNotNone(spawned[0].poll())
+        self.assertTrue(spawned[0].stdin.closed)
         self.assert_source_unchanged()
 
     def test_disk_budget(self):
