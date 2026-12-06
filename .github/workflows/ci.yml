@@ -42,6 +42,7 @@ jobs:
       - run: python scripts/check_docs.py
       - run: python scripts/build_docs.py site
       - run: python scripts/run_benchmarks.py --output-dir benchmark-ci --rows 500 --runs 3
+      - run: python scripts/check_docs.py --reports-dir benchmark-ci
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: quality

@@ -191,6 +191,8 @@ def validate_write(item, keyed):
 
 def validate_report(report):
     mapping(report, "отчёт")
+    if report.get("report_type") == "concurrency":
+        fail("Конкурентный отчёт использует отдельную методику; compare/rank предназначены для последовательной репетиции")
     if type(report.get("schema_version")) is not int or report["schema_version"] != 1:
         fail("неподдерживаемая схема отчёта")
     for key in ("sqlite_version", "database"):

@@ -21,6 +21,7 @@ indexrehearsal rank report.json
 - [Проверить регрессии](../compare.md).
 - [Оценить компромиссы чтения, записи и места](../rank.md).
 - [Воспроизводимые эталонные нагрузки](../benchmarks/README.md).
+- [Спроектировать конкурентную нагрузку и WAL](../concurrency.md).
 - [Методика и ограничения](../measurement.md).
 
 [Главная](../index.md)

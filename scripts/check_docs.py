@@ -1,4 +1,5 @@
 """Check repository Markdown links and JSON Schema examples."""
+import argparse
 import json
 import re
 from pathlib import Path
@@ -10,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reports-dir", type=Path)
+    args = parser.parse_args()
     failures = []
     docs = [*ROOT.glob("*.md"), *ROOT.glob("docs/**/*.md")]
     for doc in docs:
@@ -23,6 +27,14 @@ def main():
     profile = Draft202012Validator(json.loads((ROOT / "docs/reference/profile.schema.json").read_text(encoding="utf-8")))
     for path in (ROOT / "examples").glob("*.json"):
         (profile if path.name == "profile.json" else workload).validate(json.loads(path.read_text(encoding="utf-8")))
+    if args.reports_dir:
+        validator = Draft202012Validator(json.loads((ROOT / "docs/reference/concurrency.schema.json").read_text(encoding="utf-8")))
+        reports = list(args.reports_dir.glob("*.concurrency.json"))
+        if not reports:
+            raise SystemExit("Concurrent benchmark reports are missing")
+        for path in reports:
+            validator.validate(json.loads(path.read_text(encoding="utf-8")))
+        print(f"Checked {len(reports)} concurrent report schemas")
     if failures:
         raise SystemExit("\n".join(failures))
     print(f"Checked {len(docs)} Markdown documents and JSON examples")

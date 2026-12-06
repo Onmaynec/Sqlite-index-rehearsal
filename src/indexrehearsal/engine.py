@@ -267,6 +267,36 @@ def stats(samples):
     }
 
 
+def execute_statements(conn, workload, allowed_tables, check):
+    """Guard all DML, including triggers, on a private main database."""
+    dml = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE}
+    wrote = False
+
+    def authorize(action, arg1, arg2, db, source):
+        nonlocal wrote
+        if action in dml:
+            if db != "main" or arg1 not in allowed_tables:
+                return sqlite3.SQLITE_DENY
+            wrote = True
+            return sqlite3.SQLITE_OK
+        return read_authorizer(action, arg1, arg2, db, source)
+
+    changes = []
+    conn.set_authorizer(authorize)
+    try:
+        for statement in workload["statements"]:
+            check()
+            wrote = False
+            count = conn.total_changes
+            with closing(conn.execute(statement["sql"], statement["params"])) as cursor:
+                if not wrote or cursor.description is not None:
+                    raise RehearsalError("write statements must be INSERT, UPDATE or DELETE without RETURNING")
+                changes.append(conn.total_changes - count)
+        return changes
+    finally:
+        conn.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
+
+
 def run_write_sample(template, workload, cfg):
     with tempfile.TemporaryDirectory(dir=template.parent, prefix="write-") as temp:
         target = Path(temp) / "sample.sqlite"
@@ -280,35 +310,13 @@ def run_write_sample(template, workload, cfg):
             if sqlite3.sqlite_version_info < (3, 37, 0):
                 raise RehearsalError("write workloads require SQLite 3.37 or newer")
             allowed_tables = ordinary_tables(conn)
-            dml = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE}
-            wrote = False
-
-            def authorize(action, arg1, arg2, db, source):
-                nonlocal wrote
-                if action in dml:
-                    if db != "main" or arg1 not in allowed_tables:
-                        return sqlite3.SQLITE_DENY
-                    wrote = True
-                    return sqlite3.SQLITE_OK
-                return read_authorizer(action, arg1, arg2, db, source)
-
             before = page_usage(conn)
             changes = []
             try:
                 with deadline(conn, cfg["timeout_ms"]) as check:
                     start = time.perf_counter_ns()
                     conn.execute("BEGIN IMMEDIATE")
-                    conn.set_authorizer(authorize)
-                    for statement in workload["statements"]:
-                        check()
-                        wrote = False
-                        count = conn.total_changes
-                        cursor = conn.execute(statement["sql"], statement["params"])
-                        if not wrote or cursor.description is not None:
-                            cursor.close()
-                            raise RehearsalError("write statements must be INSERT, UPDATE or DELETE without RETURNING")
-                        changes.append(conn.total_changes - count)
-                        cursor.close()
+                    changes = execute_statements(conn, workload, allowed_tables, check)
                     check()
                     conn.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
                     conn.commit()

@@ -31,6 +31,14 @@ def smoke(command, root, expected):
     run(command + ["validate", str(cfg), "--database", str(db)], root)
     report = json.loads(run(command + [str(db), str(cfg), "--format", "json"], root))
     assert report["complete"] and report["result_match"]
+    workload = json.loads(cfg.read_text(encoding="utf-8"))
+    workload["writes"] = [{"name": "increment", "statements": [{"sql": "UPDATE t SET x=x+1"}],
+                          "verify": [{"name": "final", "sql": "SELECT x FROM t ORDER BY x", "ordered": True}]}]
+    cfg.write_text(json.dumps(workload), encoding="utf-8")
+    concurrent = json.loads(run(command + ["concurrency", str(db), str(cfg), "--readers", "1",
+                                           "--writers", "1", "--operations", "2", "--rounds", "1",
+                                           "--journal", "WAL", "--format", "json"], root))
+    assert concurrent["report_type"] == "concurrency" and concurrent["result_match"]
     assert hashlib.sha256(db.read_bytes()).digest() == checksum
 
 
