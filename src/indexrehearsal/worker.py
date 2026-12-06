@@ -65,6 +65,20 @@ def atomic_json(path, report):
         Path(temporary).unlink(missing_ok=True)
 
 
+
+def read_checkpoint(path, *, attempts=10):
+    """Windows can reject an open during an atomic replacement."""
+    for attempt in range(attempts):
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if attempt == attempts - 1:
+                return None
+            time.sleep(0.01)
+
+
 def worker_main():
     request = json.load(sys.stdin)
     try:
@@ -121,9 +135,14 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
         last_contents = None
         def sync_checkpoint(failure=None):
             nonlocal last_contents
-            if checkpoint is None or not private_checkpoint.exists():
+            if checkpoint is None:
                 return
-            contents = private_checkpoint.read_bytes()
+            contents = read_checkpoint(private_checkpoint, attempts=10 if failure else 2)
+            if contents is None:
+                if failure and last_contents is not None:
+                    contents = last_contents
+                else:
+                    return
             if contents != last_contents or failure:
                 data = json.loads(contents)
                 if failure:
@@ -157,7 +176,10 @@ def supervised(source, cfg, *, result_key=None, temp_dir=None, max_temp_mib=None
                     raise RehearsalError(errors.read(8192).decode("utf-8", errors="replace").strip() or
                                          f"rehearsal worker exited with status {proc.returncode}")
                 output.seek(0)
-                return json.load(output)
+                report = json.load(output)
+                if checkpoint:
+                    atomic_json(checkpoint, report)
+                return report
             except BaseException as error:
                 if proc.poll() is None:
                     proc.kill()

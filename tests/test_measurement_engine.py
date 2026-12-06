@@ -13,7 +13,7 @@ from indexrehearsal.rank import rank_report
 from indexrehearsal.compare import compare_reports
 from indexrehearsal.report_validation import validate_report
 from indexrehearsal.resources import check_disk
-from indexrehearsal.worker import supervised
+from indexrehearsal.worker import supervised, read_checkpoint
 
 
 class MeasurementTests(unittest.TestCase):
@@ -62,6 +62,13 @@ class MeasurementTests(unittest.TestCase):
         self.assertFalse(q["candidate_stable"])
         self.assertFalse(report["result_match"])
         self.assertFalse(rehearse(self.db, self.config())["result_match"])
+
+    def test_checkpoint_sharing_violation(self):
+        path = self.root / "point.json"
+        with patch.object(Path, "read_bytes", side_effect=[PermissionError("sharing violation"), b"valid"]):
+            self.assertEqual(read_checkpoint(path), b"valid")
+        with patch.object(Path, "read_bytes", side_effect=PermissionError("sharing violation")):
+            self.assertIsNone(read_checkpoint(path, attempts=2))
 
     def test_partial_checkpoint_and_fail_closed(self):
         self.raw["candidates"].insert(0, {"name":"bad", "indexes":[{"name":"bad","table":"missing","columns":["i"]}]})
