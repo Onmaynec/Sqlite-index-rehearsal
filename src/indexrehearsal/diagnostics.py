@@ -81,7 +81,7 @@ def diagnostic_main(command: str, argv: list[str]) -> int:
         parser.add_argument("--temp-dir", type=Path)
     elif command == "validate":
         parser.add_argument("file", type=Path)
-        parser.add_argument("--kind", choices=("workload", "report"), default="workload")
+        parser.add_argument("--kind", choices=("workload", "report", "concurrency"), default="workload")
         parser.add_argument("--database", type=Path)
         parser.add_argument("--allow-no-candidates", action="store_true")
     else:
@@ -93,11 +93,15 @@ def diagnostic_main(command: str, argv: list[str]) -> int:
         if command == "doctor":
             result = doctor(args.temp_dir)
         elif command == "validate":
-            if args.kind == "report":
+            if args.kind in ("report", "concurrency"):
                 if args.database or args.allow_no_candidates:
                     raise RehearsalError("Параметры --database и --allow-no-candidates применимы только к нагрузке")
-                load_report(args.file)
-                result = {"valid": True, "kind": "report"}
+                if args.kind == "concurrency":
+                    from .concurrency_validation import load_concurrency_report
+                    load_concurrency_report(args.file)
+                else:
+                    load_report(args.file)
+                result = {"valid": True, "kind": args.kind}
             else:
                 cfg = load_config(args.file, require_candidates=not args.allow_no_candidates)
                 if args.database:

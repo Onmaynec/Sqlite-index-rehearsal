@@ -39,6 +39,16 @@ def smoke(command, root, expected):
                                            "--writers", "1", "--operations", "2", "--rounds", "1",
                                            "--journal", "WAL", "--format", "json"], root))
     assert concurrent["report_type"] == "concurrency" and concurrent["result_match"]
+    path = root / "concurrent.json"
+    path.write_text(json.dumps(concurrent), encoding="utf-8")
+    assert json.loads(run(command + ["validate", str(path), "--kind", "concurrency", "--format", "json"], root))["valid"]
+    compared = json.loads(run(command + ["concurrency-compare", str(path), str(path), "--format", "json"], root))
+    assert compared["gate_status"] == "passed"
+    ranked = subprocess.run(command + ["concurrency-rank", str(path), "--format", "json"],
+                            cwd=root, env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+                            text=True, capture_output=True)
+    assert ranked.returncode in (0, 1), ranked.stderr
+    assert json.loads(ranked.stdout)["report_type"] == "concurrency_rank"
     assert hashlib.sha256(db.read_bytes()).digest() == checksum
 
 

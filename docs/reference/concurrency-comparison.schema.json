@@ -1,0 +1,595 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index Rehearsal — Сравнение конкурентных запусков 1",
+  "type": "object",
+  "properties": {
+    "report_type": {
+      "const": "concurrency_comparison"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "before": {
+      "$ref": "#/$defs/source"
+    },
+    "after": {
+      "$ref": "#/$defs/source"
+    },
+    "thresholds": {
+      "type": "object",
+      "properties": {
+        "throughput_loss_pct": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p95_growth_pct": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p99_growth_pct": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min_growth_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "relative_threshold_pct": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "throughput_loss_pct",
+        "p95_growth_pct",
+        "p99_growth_pct",
+        "min_growth_ms",
+        "relative_threshold_pct"
+      ],
+      "additionalProperties": false
+    },
+    "comparable": {
+      "type": "boolean"
+    },
+    "gate_status": {
+      "enum": [
+        "passed",
+        "failed",
+        "incomparable"
+      ]
+    },
+    "checks_match": {
+      "type": "boolean"
+    },
+    "regression_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/candidate"
+      }
+    },
+    "added": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "report_type",
+    "schema_version",
+    "before",
+    "after",
+    "thresholds",
+    "comparable",
+    "gate_status",
+    "checks_match",
+    "regression_count",
+    "reasons",
+    "warnings",
+    "candidates",
+    "added",
+    "removed"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "distribution": {
+      "type": "object",
+      "properties": {
+        "median": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "median",
+        "min",
+        "max",
+        "samples"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "database": {
+          "type": "string"
+        },
+        "schema_version": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "tool_version": {
+          "type": "string"
+        },
+        "sqlite_version": {
+          "type": "string"
+        },
+        "concurrency_method_version": {
+          "const": 1
+        },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "readers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "writers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "operations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "rounds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "journal": {
+              "enum": [
+                "DELETE",
+                "WAL"
+              ]
+            },
+            "synchronous": {
+              "enum": [
+                "NORMAL",
+                "FULL"
+              ]
+            },
+            "busy_timeout_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "wal_autocheckpoint": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300000
+            },
+            "max_rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "analyze": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "readers",
+            "writers",
+            "operations",
+            "rounds",
+            "journal",
+            "synchronous",
+            "busy_timeout_ms",
+            "wal_autocheckpoint",
+            "timeout_ms",
+            "max_rows",
+            "analyze"
+          ],
+          "additionalProperties": false
+        },
+        "environment": {
+          "type": "object",
+          "properties": {
+            "python": {
+              "type": "string"
+            },
+            "system": {
+              "type": "string"
+            },
+            "release": {
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "python",
+            "system",
+            "release",
+            "machine"
+          ],
+          "additionalProperties": false
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "workload_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "scenarios": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 0,
+              "maxItems": 50
+            },
+            "write": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 0,
+              "maxItems": 16
+            }
+          },
+          "required": [
+            "read",
+            "write"
+          ],
+          "additionalProperties": false
+        },
+        "definitions": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "database",
+        "schema_version",
+        "tool_version",
+        "sqlite_version",
+        "concurrency_method_version",
+        "settings",
+        "environment",
+        "source_sha256",
+        "workload_sha256",
+        "scenarios",
+        "definitions"
+      ],
+      "additionalProperties": false
+    },
+    "wal_data": {
+      "type": "object",
+      "properties": {
+        "wal_bytes": {
+          "$ref": "#/$defs/distribution"
+        },
+        "checkpoint_ms": {
+          "$ref": "#/$defs/distribution"
+        },
+        "log_frames": {
+          "$ref": "#/$defs/distribution"
+        },
+        "checkpointed_frames": {
+          "$ref": "#/$defs/distribution"
+        },
+        "busy_rounds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "wal_bytes",
+        "checkpoint_ms",
+        "log_frames",
+        "checkpointed_frames",
+        "busy_rounds"
+      ],
+      "additionalProperties": false
+    },
+    "wal": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "baseline": {
+              "$ref": "#/$defs/wal_data"
+            },
+            "candidate": {
+              "$ref": "#/$defs/wal_data"
+            }
+          },
+          "required": [
+            "baseline",
+            "candidate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "metric": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relative_change_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "change_pct",
+        "relative_change_pct"
+      ],
+      "additionalProperties": false
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "attempted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "busy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "attempted",
+        "ok",
+        "busy",
+        "timeout",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "compare_group": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "operations_per_second": {
+              "$ref": "#/$defs/metric"
+            },
+            "median_ms": {
+              "$ref": "#/$defs/metric"
+            },
+            "p95_ms": {
+              "$ref": "#/$defs/metric"
+            },
+            "p99_ms": {
+              "$ref": "#/$defs/metric"
+            }
+          },
+          "required": [
+            "operations_per_second",
+            "median_ms",
+            "p95_ms",
+            "p99_ms"
+          ],
+          "additionalProperties": false
+        },
+        "before_counts": {
+          "$ref": "#/$defs/counts"
+        },
+        "after_counts": {
+          "$ref": "#/$defs/counts"
+        },
+        "regressions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "scenario",
+        "metrics",
+        "before_counts",
+        "after_counts",
+        "regressions"
+      ],
+      "additionalProperties": false
+    },
+    "candidate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "checks_match": {
+          "type": "boolean"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/compare_group"
+          }
+        },
+        "extra_used_before_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extra_used_after_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wal_before": {
+          "$ref": "#/$defs/wal"
+        },
+        "wal_after": {
+          "$ref": "#/$defs/wal"
+        }
+      },
+      "required": [
+        "name",
+        "checks_match",
+        "groups",
+        "extra_used_before_bytes",
+        "extra_used_after_bytes",
+        "wal_before",
+        "wal_after"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

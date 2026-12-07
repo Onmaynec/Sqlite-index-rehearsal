@@ -11,6 +11,8 @@ from indexrehearsal import __version__
 from indexrehearsal.audit import audit
 from indexrehearsal.config import validate_config
 from indexrehearsal.concurrency import run_concurrency
+from indexrehearsal.concurrency_analysis import compare_concurrency, rank_concurrency
+from indexrehearsal.concurrency_validation import validate_concurrency_report
 from indexrehearsal.engine import rehearse
 from indexrehearsal.report_validation import validate_report
 
@@ -101,13 +103,22 @@ def run(output, rows=5000, runs=7):
     save(output / "concurrency.workload.json", concurrent)
     for journal, synchronous in (("DELETE", "FULL"), ("WAL", "NORMAL")):
         name = f"concurrency-{journal.lower()}-{synchronous.lower()}"
-        report = run_concurrency(db, concurrent, {"journal": journal, "synchronous": synchronous,
+        report = validate_concurrency_report(run_concurrency(db, concurrent, {"journal": journal, "synchronous": synchronous,
                                                  "readers": 2, "writers": 2, "operations": 4,
-                                                 "rounds": 2, "busy_timeout_ms": 5000})
+                                                 "rounds": 2, "busy_timeout_ms": 5000}))
         if not report["result_match"]:
             raise RuntimeError(f"Concurrent result mismatch: {name}")
         save(output / f"{name}.concurrency.json", report)
-        results[name] = {"candidates": len(report["candidates"]), "result_match": True}
+        # Self-comparison checks contracts and deterministic gate behavior without
+        # making stochastic wall-clock performance a CI requirement.
+        comparison = compare_concurrency(report, report)
+        ranking = rank_concurrency(report)
+        if comparison["gate_status"] != "passed" or len(ranking["variants"]) != len(report["candidates"]):
+            raise RuntimeError(f"Concurrent analysis mismatch: {name}")
+        save(output / f"{name}.concurrency-comparison.json", comparison)
+        save(output / f"{name}.concurrency-rank.json", ranking)
+        results[name] = {"candidates": len(report["candidates"]), "result_match": True,
+                         "analysis_gate": comparison["gate_status"]}
     audit_report = audit(db)
     if not audit_report["recommendations"]:
         raise RuntimeError("Expected duplicate index recommendation")

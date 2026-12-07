@@ -28,13 +28,15 @@ def main():
     for path in (ROOT / "examples").glob("*.json"):
         (profile if path.name == "profile.json" else workload).validate(json.loads(path.read_text(encoding="utf-8")))
     if args.reports_dir:
-        validator = Draft202012Validator(json.loads((ROOT / "docs/reference/concurrency.schema.json").read_text(encoding="utf-8")))
-        reports = list(args.reports_dir.glob("*.concurrency.json"))
-        if not reports:
-            raise SystemExit("Concurrent benchmark reports are missing")
-        for path in reports:
-            validator.validate(json.loads(path.read_text(encoding="utf-8")))
-        print(f"Checked {len(reports)} concurrent report schemas")
+        for kind in ("concurrency", "concurrency-comparison", "concurrency-rank"):
+            validator = Draft202012Validator(json.loads(
+                (ROOT / "docs/reference" / f"{kind}.schema.json").read_text(encoding="utf-8")))
+            reports = list(args.reports_dir.glob(f"*.{kind}.json"))
+            if not reports:
+                raise SystemExit(f"Benchmark reports of kind {kind} are missing")
+            for path in reports:
+                validator.validate(json.loads(path.read_text(encoding="utf-8")))
+            print(f"Checked {len(reports)} {kind} report schemas")
     if failures:
         raise SystemExit("\n".join(failures))
     print(f"Checked {len(docs)} Markdown documents and JSON examples")

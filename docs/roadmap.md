@@ -21,6 +21,7 @@
 - **0.11.0 — Index Advisor (выполнено):** расширение подбора и импорт профилей нагрузки.
 - **1.0.0 — Production Release (выполнено):** стабильные контракты, CI/CD, документация и коллекция эталонных нагрузок.
 - **1.1.0 — Concurrency & WAL:** параллельная нагрузка, режимы журналирования, отдельная методика ([#27](https://github.com/Onmaynec/Sqlite-index-rehearsal/issues/27)).
+- **1.2.0 — Advanced Concurrency Analysis:** строгая валидация, межзапусковый gate, Парето и срезы по сценариям ([#31](https://github.com/Onmaynec/Sqlite-index-rehearsal/issues/31), [#32](https://github.com/Onmaynec/Sqlite-index-rehearsal/issues/32), [#33](https://github.com/Onmaynec/Sqlite-index-rehearsal/issues/33)).
 - **Дальнейшие выпуски 1.x:** определяются новыми воспроизводимыми проблемами, нагрузками и запросами пользователей.
 
 Полный реестр задач с приоритетами и критериями приёмки: [GitHub Issues](https://github.com/Onmaynec/Sqlite-index-rehearsal/issues).

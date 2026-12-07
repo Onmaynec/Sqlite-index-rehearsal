@@ -1,4 +1,6 @@
 """Fixed-work concurrent rehearsal, separate from the sequential methodology."""
+import hashlib
+import json
 import math
 import platform
 import re
@@ -15,11 +17,11 @@ from . import __version__
 from .config import RehearsalError, integer
 from .cli_support import safe_text
 from .engine import (configure, create_index, deadline, drop_index, execute_statements,
-                     file_sha256, lock_reads, ordinary_tables, snapshot, verify_result,
+                     file_sha256, lock_reads, ordinary_tables, page_usage, snapshot, verify_result,
                      workload_sha256)
 from .resources import CURRENT, check_disk, preparation
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 METHOD_VERSION = 1
 MAX_OPERATIONS = 100_000
 MAX_STATEMENTS = 1_000_000
@@ -304,6 +306,17 @@ def prepare_template(path, cfg, candidate=None):
     return warnings
 
 
+def definition_sha256(candidate):
+    definition = {key: candidate[key] for key in ("indexes", "drop_indexes")}
+    raw = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    return hashlib.sha256(raw.encode("ascii")).hexdigest()
+
+
+def template_used_bytes(path):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        return page_usage(conn)["used_bytes"]
+
+
 def run_concurrency(source, cfg, options, *, temp_dir=None, max_temp_mib=None, min_free_mib=0):
     options = settings(cfg, **options)
     source = Path(source)
@@ -319,12 +332,14 @@ def run_concurrency(source, cfg, options, *, temp_dir=None, max_temp_mib=None, m
             preparation(source, base, max(30000, cfg["timeout_ms"]), backup=snapshot, live=True)
             source_digest = file_sha256(base)
             prepare_template(base, cfg)
+            baseline_used = template_used_bytes(base)
             candidates = []
             for candidate in cfg["candidates"]:
                 with tempfile.TemporaryDirectory(prefix="candidate-", dir=root) as ctemp:
                     trial = Path(ctemp) / "candidate.sqlite"
                     preparation(base, trial, max(30000, cfg["timeout_ms"]), backup=snapshot)
                     warnings = prepare_template(trial, cfg, candidate)
+                    candidate_used = template_used_bytes(trial)
                     rounds = []
                     reference = None
                     for j in range(options["rounds"]):
@@ -341,7 +356,9 @@ def run_concurrency(source, cfg, options, *, temp_dir=None, max_temp_mib=None, m
                                        "baseline": left, "candidate": right, **comparison,
                                        "stable_across_rounds": stable,
                                        "result_match": comparison["result_match"] and stable})
-                    candidates.append({"name": candidate["name"], "warnings": warnings, "rounds": rounds,
+                    candidates.append({"name": candidate["name"], "definition_sha256": definition_sha256(candidate),
+                                       "baseline_used_bytes": baseline_used, "candidate_used_bytes": candidate_used,
+                                       "warnings": warnings, "rounds": rounds,
                                        "result_match": all(r["result_match"] for r in rounds)})
             return {"report_type": "concurrency", "schema_version": SCHEMA_VERSION,
                     "concurrency_method_version": METHOD_VERSION, "tool_version": __version__,
