@@ -49,7 +49,7 @@ indexrehearsal concurrency demo.sqlite examples/concurrency-workload.json --read
 
 ## Отчёт и коды выхода
 
-Схема: [concurrency.schema.json](reference/concurrency.schema.json). Отдельные признаки `report_type=concurrency`, `schema_version=1`, `concurrency_method_version=1`; прежняя методика последовательной репетиции 2 не меняется. Старые `compare`, `rank` и `validate --kind report` отклоняют конкурентные отчёты, чтобы не смешать несопоставимые измерения.
+Схема: [concurrency.schema.json](reference/concurrency.schema.json). С версии 1.2.0 генерируется `report_type=concurrency`, `schema_version=2`, `concurrency_method_version=1`; добавлены отпечаток определения варианта и занятые байты его шаблона. [Схема 1](reference/concurrency-v1.schema.json) читается для исторического анализа. Прежняя методика последовательной репетиции 2 не меняется. Используйте `validate --kind concurrency`, `concurrency-compare` и `concurrency-rank` согласно [руководству анализа](concurrency-analysis.md). Последовательные `compare`, `rank` и `validate --kind report` по-прежнему отклоняют конкурентные отчёты.
 
 - **0:** нагрузка выполнена и итоговая корректность подтверждена.
 - **1:** отчёт получен, но есть конфликт, локальный таймаут, несовпадение или нестабильность.

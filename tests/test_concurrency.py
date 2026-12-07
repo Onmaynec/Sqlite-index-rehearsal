@@ -17,6 +17,7 @@ from indexrehearsal.cli import main
 from indexrehearsal.concurrency import (aggregate, error_kind, open_connection,
                                         run_concurrency, settings, transaction, worker)
 from indexrehearsal.concurrency_cli import exit_code, render_html, render_text
+from indexrehearsal.concurrency_validation import validate_concurrency_report
 from indexrehearsal.config import RehearsalError, validate_config
 from indexrehearsal.html_report import CSP, SCRIPT
 from indexrehearsal.report_validation import validate_report
@@ -54,6 +55,7 @@ class ConcurrentTests(unittest.TestCase):
 
     def run_mode(self, journal, synchronous):
         report = run_concurrency(self.db, self.config, {**self.options, "journal": journal, "synchronous": synchronous})
+        validate_concurrency_report(report)
         self.assertEqual(report["report_type"], "concurrency")
         self.assertTrue(report["complete"] and report["result_match"], report)
         self.assertEqual(report["settings"]["journal"], journal)
@@ -162,6 +164,7 @@ class ConcurrentTests(unittest.TestCase):
         report = run_concurrency(self.db, self.config, {**self.options, "rounds": 1})
         self.assertFalse(report["result_match"])
         self.assertEqual(exit_code(report), 2)
+        validate_concurrency_report(report)
         r = report["candidates"][0]["rounds"][0]
         self.assertFalse(r["all_operations_succeeded"])
         self.assertEqual(r["baseline"]["summary"]["write"]["error"], 8)
@@ -174,6 +177,7 @@ class ConcurrentTests(unittest.TestCase):
         report = run_concurrency(self.db, self.config, {**self.options, "writers": 0, "rounds": 1})
         self.assertFalse(report["result_match"])
         self.assertEqual(exit_code(report), 2)
+        validate_concurrency_report(report)
         r = report["candidates"][0]["rounds"][0]
         self.assertEqual(r["baseline"]["summary"]["read"]["error"], 8)
         self.assertEqual(r["checks"][0]["baseline_error"], "error")
@@ -185,6 +189,7 @@ class ConcurrentTests(unittest.TestCase):
         report = run_concurrency(self.db, self.config, {**self.options, "rounds": 1})
         self.assertFalse(report["result_match"])
         self.assertEqual(exit_code(report), 1)
+        validate_concurrency_report(report)
         self.assert_source_unchanged()
 
     def test_cross_round_stability(self):

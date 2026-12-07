@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Index Rehearsal — конкурентная нагрузка 1",
-  "description": "Структурная схема. Согласованность счётчиков, измерений и результатов проверяется генератором.",
+  "title": "Index Rehearsal — конкурентный отчёт 2",
+  "description": "Структурная схема. Согласованность сырых замеров, счётчиков и флагов проверяет runtime-валидатор.",
   "type": "object",
   "properties": {
     "report_type": {
       "const": "concurrency"
     },
     "schema_version": {
-      "const": 1
+      "const": 2
     },
     "concurrency_method_version": {
       "const": 1
@@ -565,13 +565,28 @@
         },
         "result_match": {
           "type": "boolean"
+        },
+        "definition_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "baseline_used_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidate_used_bytes": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
         "name",
         "warnings",
         "rounds",
-        "result_match"
+        "result_match",
+        "definition_sha256",
+        "baseline_used_bytes",
+        "candidate_used_bytes"
       ],
       "additionalProperties": false
     }

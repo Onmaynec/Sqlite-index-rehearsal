@@ -187,6 +187,9 @@ def combine_main(argv):
 
 
 def _dispatch(argv):
+    if argv and argv[0] in ("concurrency-compare", "concurrency-rank"):
+        from .concurrency_analysis_cli import analysis_main
+        return analysis_main(argv[0], argv[1:])
     if argv and argv[0] == "concurrency":
         from .concurrency_cli import concurrency_main
         return concurrency_main(argv[1:])
@@ -208,7 +211,7 @@ def _dispatch(argv):
         return audit_main(argv[1:])
     if argv and argv[0] == "compare":
         return compare_main(argv[1:])
-    parser = Parser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Конкурентная нагрузка: indexrehearsal concurrency --help · Диагностика: doctor · validate · init · Наборы: indexrehearsal combine --help · Импорт: indexrehearsal import-profile --help · Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
+    parser = Parser(prog="indexrehearsal", description="Проверка индексов на временной копии базы SQLite.", epilog="Конкурентная нагрузка: indexrehearsal concurrency --help · Анализ конкуренции: concurrency-compare · concurrency-rank · Диагностика: doctor · validate · init · Наборы: indexrehearsal combine --help · Импорт: indexrehearsal import-profile --help · Подбор: indexrehearsal suggest --help · Аудит: indexrehearsal audit --help · Сравнение: indexrehearsal compare --help · Выбор: indexrehearsal rank --help")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("database", type=Path)
     parser.add_argument("config", type=Path)

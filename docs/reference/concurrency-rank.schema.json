@@ -1,0 +1,625 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Index Rehearsal — Ранжирование конкурентных вариантов 1",
+  "type": "object",
+  "properties": {
+    "report_type": {
+      "const": "concurrency_rank"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "source_result_match": {
+      "type": "boolean"
+    },
+    "objectives": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "properties": {
+        "max_extra_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_throughput_loss_pct": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_p95_growth_pct": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "noise_pct": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "max_extra_bytes",
+        "max_throughput_loss_pct",
+        "max_p95_growth_pct",
+        "noise_pct"
+      ],
+      "additionalProperties": false
+    },
+    "frontier": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "recommended_candidates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "baseline": {
+      "type": "object",
+      "properties": {
+        "eligible": {
+          "type": "boolean"
+        },
+        "frontier": {
+          "type": "boolean"
+        },
+        "dominated_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "eligible",
+        "frontier",
+        "dominated_by"
+      ],
+      "additionalProperties": false
+    },
+    "variants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/variant"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "report_type",
+    "schema_version",
+    "source",
+    "source_result_match",
+    "objectives",
+    "constraints",
+    "frontier",
+    "recommended_candidates",
+    "baseline",
+    "variants",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "distribution": {
+      "type": "object",
+      "properties": {
+        "median": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "median",
+        "min",
+        "max",
+        "samples"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "database": {
+          "type": "string"
+        },
+        "schema_version": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "tool_version": {
+          "type": "string"
+        },
+        "sqlite_version": {
+          "type": "string"
+        },
+        "concurrency_method_version": {
+          "const": 1
+        },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "readers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "writers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "operations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "rounds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "journal": {
+              "enum": [
+                "DELETE",
+                "WAL"
+              ]
+            },
+            "synchronous": {
+              "enum": [
+                "NORMAL",
+                "FULL"
+              ]
+            },
+            "busy_timeout_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "wal_autocheckpoint": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300000
+            },
+            "max_rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "analyze": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "readers",
+            "writers",
+            "operations",
+            "rounds",
+            "journal",
+            "synchronous",
+            "busy_timeout_ms",
+            "wal_autocheckpoint",
+            "timeout_ms",
+            "max_rows",
+            "analyze"
+          ],
+          "additionalProperties": false
+        },
+        "environment": {
+          "type": "object",
+          "properties": {
+            "python": {
+              "type": "string"
+            },
+            "system": {
+              "type": "string"
+            },
+            "release": {
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "python",
+            "system",
+            "release",
+            "machine"
+          ],
+          "additionalProperties": false
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "workload_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "scenarios": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 0,
+              "maxItems": 50
+            },
+            "write": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 0,
+              "maxItems": 16
+            }
+          },
+          "required": [
+            "read",
+            "write"
+          ],
+          "additionalProperties": false
+        },
+        "definitions": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "database",
+        "schema_version",
+        "tool_version",
+        "sqlite_version",
+        "concurrency_method_version",
+        "settings",
+        "environment",
+        "source_sha256",
+        "workload_sha256",
+        "scenarios",
+        "definitions"
+      ],
+      "additionalProperties": false
+    },
+    "wal_data": {
+      "type": "object",
+      "properties": {
+        "wal_bytes": {
+          "$ref": "#/$defs/distribution"
+        },
+        "checkpoint_ms": {
+          "$ref": "#/$defs/distribution"
+        },
+        "log_frames": {
+          "$ref": "#/$defs/distribution"
+        },
+        "checkpointed_frames": {
+          "$ref": "#/$defs/distribution"
+        },
+        "busy_rounds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "wal_bytes",
+        "checkpoint_ms",
+        "log_frames",
+        "checkpointed_frames",
+        "busy_rounds"
+      ],
+      "additionalProperties": false
+    },
+    "wal": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "baseline": {
+              "$ref": "#/$defs/wal_data"
+            },
+            "candidate": {
+              "$ref": "#/$defs/wal_data"
+            }
+          },
+          "required": [
+            "baseline",
+            "candidate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "attempted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "busy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "operations_per_second": {
+          "type": "number",
+          "minimum": 0
+        },
+        "median_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p95_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p99_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "required": [
+        "attempted",
+        "ok",
+        "busy",
+        "timeout",
+        "error",
+        "operations_per_second",
+        "median_ms",
+        "p95_ms",
+        "p99_ms"
+      ],
+      "additionalProperties": false
+    },
+    "rank_group": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "baseline": {
+          "$ref": "#/$defs/stats"
+        },
+        "candidate": {
+          "$ref": "#/$defs/stats"
+        },
+        "paired_ratios": {
+          "type": "object",
+          "properties": {
+            "operations_per_second": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/distribution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "median_ms": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/distribution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "p95_ms": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/distribution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "p99_ms": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/distribution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "operations_per_second",
+            "median_ms",
+            "p95_ms",
+            "p99_ms"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "kind",
+        "scenario",
+        "baseline",
+        "candidate",
+        "paired_ratios"
+      ],
+      "additionalProperties": false
+    },
+    "variant": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "result_match": {
+          "type": "boolean"
+        },
+        "round_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extra_used_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rank_group"
+          }
+        },
+        "wal": {
+          "$ref": "#/$defs/wal"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dominated_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "consistent_gain": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "excluded",
+            "dominated",
+            "frontier"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "result_match",
+        "round_count",
+        "extra_used_bytes",
+        "warnings",
+        "groups",
+        "wal",
+        "reasons",
+        "dominated_by",
+        "consistent_gain",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

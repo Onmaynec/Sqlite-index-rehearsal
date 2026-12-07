@@ -84,7 +84,7 @@ def render_html(report):
 <div class="scroll"><table><thead><tr><th>Вариант</th><th>Раунд</th><th>Сторона</th><th>Тип</th><th>Оп/с</th><th>Медиана</th><th>p95</th><th>p99</th><th>Успех</th><th>BUSY</th><th>Таймаут</th><th>Ошибка</th><th>WAL, байт</th><th>Итог</th></tr></thead><tbody data-report-list>{''.join(rows)}</tbody></table></div></section>
 <section><h2>Проверки итогового состояния</h2><p>Проверки выполняются после завершения всех потоков. Совпадение отдельного запроса не доказывает совпадение всех состояний.</p>
 <div class="scroll"><table><thead><tr><th>Вариант</th><th>Раунд</th><th>Проверка</th><th>База, строк</th><th>Кандидат, строк</th><th>Совпадение</th><th>Ошибка базы / кандидата</th></tr></thead><tbody data-report-list>{''.join(checks)}</tbody></table></div></section>
-<footer>Не сравнивать с последовательной методикой compare/rank. Результаты моделируют заданное число операций и настройки SQLite; темп запросов, планирование потоков и файловая система влияют на измерения.</footer>""")
+<footer>Для анализа используйте concurrency-compare и concurrency-rank, не последовательные compare/rank. Результаты моделируют заданное число операций и настройки SQLite; темп запросов, планирование потоков и файловая система влияют на измерения.</footer>""")
 
 
 def concurrency_main(argv):

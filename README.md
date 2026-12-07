@@ -4,15 +4,27 @@
 
 Проверяйте индексы SQLite до внесения изменений в базу данных.
 
-**1.1.0 — Concurrency & WAL:** конкурентная репетиция чтения и записи, WAL/DELETE, NORMAL/FULL, пропускная способность и проверка итогов на приватных копиях. [Подробности релиза](docs/releases/v1.1.0.md) · [Документация](docs/index.md).
+**1.2.0 — Advanced Concurrency Analysis:** валидация, сравнение и Парето-ранжирование конкурентных отчётов; контроль сопоставимости индексов, срезы по сценариям, анализ WAL. [Подробности релиза](docs/releases/v1.2.0.md) · [Документация](docs/index.md).
 
 Index Rehearsal выполняет нагрузку на временной копии базы SQLite, строит предложенные индексы на отдельных копиях и измеряет эффект чтения и записи. В отчёте доступны время выполнения запросов, планы выполнения, прирост размера базы, время создания индексов и проверка совпадения результатов.
 
 ![Результаты тестовой нагрузки](docs/benchmark.svg)
 
-[Пример HTML-отчёта](docs/example.html) · [Конкурентная нагрузка и WAL](docs/concurrency.md)
+[Пример HTML-отчёта](docs/example.html) · [Конкурентная нагрузка и WAL](docs/concurrency.md) · [Конкурентный анализ](docs/concurrency-analysis.md)
 
 [Исследование: один составной индекс SQLite против двух](docs/benchmarks/sqlite-index-pair/README.md)
+
+## Анализ конкурентных измерений
+
+```sh
+indexrehearsal concurrency app.sqlite workload.json --rounds 5 --format json > before.json
+indexrehearsal validate before.json --kind concurrency
+indexrehearsal concurrency-rank before.json --html rank.html
+indexrehearsal concurrency app.sqlite workload.json --rounds 5 --format json > after.json
+indexrehearsal concurrency-compare before.json after.json --html comparison.html
+```
+
+Сравнение требует одинакового снимка, нагрузки, среды, настроек и определений индексов. Ранжирование учитывает пропускную способность, p95 и занятое место, исключает неподтверждённые результаты и включает baseline без изменений. Подробнее: [методика анализа](docs/concurrency-analysis.md).
 
 ## Установка
 
